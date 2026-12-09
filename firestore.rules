@@ -1,0 +1,56 @@
+rules_version = '2';
+
+// Aturan keamanan KSP Mekar.
+// SEBELUM DIPASANG: ganti GANTI-KODE-RAHASIA di bawah dengan kode rahasia buatan Anda sendiri
+// (contoh: 8-12 huruf/angka acak). Kode ini diketik sekali saat membuat akun Pengurus pertama.
+// Kode ini hanya ada di aturan Firebase Anda, tidak ada di GitHub bila berkas ini tidak diunggah.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function kodeSetup() { return 'GANTI-KODE-RAHASIA'; }
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function isMember() { return signedIn() && exists(userDoc()); }
+    function isAdmin() { return isMember() && get(userDoc()).data.role == 'admin'; }
+    // true hanya sebelum akun Pengurus pertama dibuat
+    function booting() { return signedIn() && !exists(/databases/$(database)/documents/meta/init); }
+
+    // Peran tiap akun: { role: 'admin' | 'anggota', anggotaId }
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (booting() && request.auth.uid == uid
+                       && request.resource.data.role == 'admin'
+                       && request.resource.data.setup == kodeSetup());
+      allow update, delete: if isAdmin();
+    }
+
+    // Pemetaan nama pengguna -> alamat login. Hanya bisa dibaca satuan (tidak bisa didaftar).
+    match /loginmap/{username} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin() || booting();
+    }
+
+    match /meta/{id} {
+      allow read: if isAdmin();
+      allow create: if booting() && id == 'init';
+      allow update, delete: if false;
+    }
+
+    // Profil akun Pengurus
+    match /akun/{id} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() || (booting() && request.auth.uid == id);
+    }
+
+    // Data koperasi: semua akun terdaftar boleh membaca, hanya Pengurus yang boleh menulis.
+    match /config/{id}   { allow read: if isMember(); allow write: if isAdmin(); }
+    match /anggota/{id}  { allow read: if isMember(); allow write: if isAdmin(); }
+    match /simpanan/{id} { allow read: if isMember(); allow write: if isAdmin(); }
+    match /pinjaman/{id} { allow read: if isMember(); allow write: if isAdmin(); }
+    match /angsuran/{id} { allow read: if isMember(); allow write: if isAdmin(); }
+    match /usaha/{id}    { allow read: if isMember(); allow write: if isAdmin(); }
+  }
+}
