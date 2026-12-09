@@ -227,6 +227,9 @@ const ICONS={
  back:'<path d="M15 5l-7 7 7 7"/>',
  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
  down:'<path d="M12 4v11m-4-4 4 4 4-4M5 20h14"/>',
+ edit:'<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>',
+ key:'<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5 19 4M16 7l2.5 2.5"/>',
+ up:'<path d="M12 16V5m-4 4 4-4 4 4M5 20h14"/>',
  alert:'<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4m0 3v.01"/>',
  coin:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M9.5 10c0-1 1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.5-2.5 1.8-2.5.8-2.5 1.8 1 1.6 2.5 1.6 2.5-.6 2.5-1.6"/>',
  loan:'<path d="M4 8h16v10H4z"/><path d="M4 12h16M8 16h3"/><path d="M8 8V5h8v3"/>',
@@ -722,12 +725,15 @@ function anggotaList(E){
   return rows.map(a=>{
     const x=b.per[a.id]||{pokok:0,wajib:0,sukarela:0,lebaran:0},tot=x.pokok+x.wajib+x.sukarela+x.lebaran;
     const tg=L.some(l=>l.anggotaId===a.id&&l.blnTung>0);
-    return '<button class="li tap" data-act="open" data-id="'+esc(a.id)+'"><div class="tx"><b>'+esc(a.nama)+'</b><span class="xs mut">'+esc(a.no||'')+' · '+esc(a.jabatan||'')+(a.aktif===false?' · Nonaktif':'')+(tg?' · <span style="color:var(--bad)">Menunggak</span>':'')+'</span></div><div class="am">'+rp(tot)+'</div></button>';
+    return '<div class="li" style="padding:0 6px 0 0"><button class="li tap" style="border-bottom:0;flex:1;width:auto;min-width:0" data-act="open" data-id="'+esc(a.id)+'"><div class="tx"><b>'+esc(a.nama)+'</b><span class="xs mut">'+esc(a.no||'')+' · '+esc(a.jabatan||'')+(a.aktif===false?' · Nonaktif':'')+(tg?' · <span style="color:var(--bad)">Menunggak</span>':'')+'</span></div><div class="am">'+rp(tot)+'</div></button>'+
+      '<button class="ib" aria-label="Ubah data '+esc(a.nama)+'" title="Ubah data" data-act="editm" data-id="'+esc(a.id)+'">'+ic('edit',20)+'</button>'+
+      '<button class="ib" aria-label="Atur ulang kata sandi '+esc(a.nama)+'" title="Atur ulang kata sandi" data-act="resetpw" data-id="'+esc(a.id)+'">'+ic('key',20)+'</button></div>';
   }).join('');
 }
 function viewAnggota(E){
   const n=S.anggota.filter(a=>a.aktif!==false).length;
   return '<section class="card"><div class="sec-h"><div><h2>Anggota</h2><p class="mut sm">'+n+' aktif dari '+S.anggota.length+' tercatat</p></div><button class="btn primary" data-act="addm">'+ic('plus',20)+'Tambah</button></div>'+
+    '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px"><button class="btn sm" data-act="imptemplate">'+ic('down',18)+'Unduh template</button><button class="btn sm" data-act="impupload">'+ic('up',18)+'Unggah file</button></div><input type="file" id="impfile" accept=".csv,.txt,text/csv" hidden>'+
     '<div class="f"><label for="q" class="lb">Cari nama atau nomor</label><input id="q" type="search" value="'+esc(S.q)+'" placeholder="Ketik nama…" autocomplete="off"></div></section>'+
     '<section class="card flat" id="alist">'+anggotaList(E)+'</section>';
 }
@@ -741,6 +747,7 @@ function viewFormAnggota(){
    '<div class="f"><label for="a_j">Status</label><select id="a_j" name="jabatan">'+JABATAN.map(j=>'<option'+(a.jabatan===j?' selected':'')+'>'+j+'</option>').join('')+'</select></div></div>'+
    '<div class="g2"><div class="f"><label for="a_h">No. HP / WhatsApp</label><input id="a_h" name="hp" type="tel" inputmode="tel" value="'+esc(a.hp||'')+'"></div>'+
    '<div class="f"><label for="a_t">Tanggal bergabung</label><input id="a_t" name="tglGabung" type="date" value="'+esc(a.tglGabung||'')+'" required></div></div>'+
+   '<div class="f"><label for="a_al">Alamat (opsional)</label><input id="a_al" name="alamat" value="'+esc(a.alamat||'')+'"></div>'+
    '<div class="f"><label for="a_u">Nama pengguna untuk masuk</label><input id="a_u" name="user" autocapitalize="none" autocorrect="off" spellcheck="false" value="'+esc(a.username||'')+'" placeholder="Kosongkan agar memakai nomor anggota"><small>Huruf kecil, angka, titik, atau strip.</small></div>'+
    (isNew?'<div class="f"><label for="a_pw">Kata sandi (minimal 6 karakter)</label><input id="a_pw" name="pw" autocomplete="off" placeholder="Kosongkan agar dibuat otomatis"><small>Kata sandi ditampilkan sekali setelah anggota disimpan.</small></div>'+
      '<label class="step" style="cursor:pointer"><input type="checkbox" name="pokok" '+(S.cfg.pokok>0?'checked':'')+'><span class="tx"><b>Catat Simpanan Pokok awal</b><div class="mut sm">'+rp(S.cfg.pokok)+' pada tanggal bergabung</div></span></label>'
@@ -757,7 +764,7 @@ function viewDetail(E,id,admin){
   const L=E.loans(E.today()).filter(l=>l.anggotaId===id);
   const shu=E.shu(asOf).rows.find(w=>w.a.id===id);
   let out=admin?'<button class="btn sm back" data-act="cancel">'+ic('back',18)+'Daftar anggota</button>':'';
-  out+='<section class="hero"><span class="mut sm">'+esc(a.no||'')+' · '+esc(a.jabatan||'')+(a.aktif===false?' · Nonaktif':'')+'</span><h2>'+esc(a.nama)+'</h2><span class="mut sm">Bergabung '+fmtDate(a.tglGabung)+(a.hp?' · '+esc(a.hp):'')+' · Pengguna: '+esc(a.username||String(a.no||'').toLowerCase())+'</span></section>';
+  out+='<section class="hero"><span class="mut sm">'+esc(a.no||'')+' · '+esc(a.jabatan||'')+(a.aktif===false?' · Nonaktif':'')+'</span><h2>'+esc(a.nama)+'</h2><span class="mut sm">Bergabung '+fmtDate(a.tglGabung)+(a.hp?' · '+esc(a.hp):'')+' · Pengguna: '+esc(a.username||String(a.no||'').toLowerCase())+(a.alamat?'<br>'+esc(a.alamat):'')+'</span></section>';
   out+='<section class="card"><h3>Saldo simpanan</h3><div>'+Object.keys(TIPE).map(k=>'<div class="led"><span>'+TIPE[k]+'</span><b>'+rp(b[k])+'</b></div>').join('')+'<div class="led tot"><span>Total</span><b>'+rp(tot)+'</b></div></div></section>';
   out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman</h3></div>'+(L.length?L.sort((x,y)=>y.tgl.localeCompare(x.tgl)).map(l=>'<div class="li"><div class="tx"><b>'+rp(l.pokok)+' · '+l.tenor+' bulan</b><span class="xs mut">Cair '+fmtDate(l.tgl)+' · bunga '+nf1.format(l.bunga)+'%/bln · terbayar '+rp(l.bayarPokok)+'</span></div><div style="text-align:right;display:grid;gap:4px;justify-items:end"><span class="am">'+(l.sisa>0?'Sisa '+rp(l.sisa):'')+'</span>'+pill(l.status)+'</div></div>').join(''):'<div class="empty">Tidak ada pinjaman.</div>')+'</section>';
   if(shu)out+='<section class="card"><h3>Perkiraan SHU '+S.cfg.tahun+'</h3><div class="led"><span>Jasa simpanan</span><b>'+rp(shu.js)+'</b></div><div class="led"><span>Jasa pinjaman</span><b>'+rp(shu.jp)+'</b></div><div class="led tot"><span>Perkiraan SHU</span><b>'+rp(shu.total)+'</b></div><p class="xs mut">Perkiraan berdasarkan hasil usaha sampai hari ini. Angka final ditetapkan dalam Rapat Anggota Tahunan.</p></section>';
@@ -1048,6 +1055,9 @@ const ACT={
     const fb=()=>{ta.focus();ta.select();toast('Teks sudah dipilih. Tekan dan tahan, lalu pilih Salin.');};
     try{navigator.clipboard.writeText(ta.value).then(()=>toast('Disalin'),fb);}catch(e){fb();}},
   mypw(){pwForm();},
+  imptemplate(){saveFile('Template-Impor-Anggota.csv',impTemplate());},
+  impupload(){const f=document.getElementById('impfile');if(f){f.value='';f.click();}},
+  impgo(){impRun();},
   setupform(){setupForm();},
   mclose(){closeModal();askFn=null;},
   mok(){const f=askFn;closeModal();askFn=null;if(f)f();},
@@ -1142,7 +1152,7 @@ const FORM={
     if(!USER_RE.test(u))return toast('Nama pengguna 3–30 karakter: huruf kecil, angka, titik, atau strip.','bad');
     if(userTaken(u,id))return toast('Nama pengguna "'+u+'" sudah dipakai. Pilih yang lain.','bad');
     const old=isNew?{}:S.anggota.find(x=>x.id===id)||{};
-    const rec=Object.assign({},stripId(old),{nama,no,username:u,jabatan:fd.get('jabatan'),hp:String(fd.get('hp')||'').trim(),tglGabung:tg,aktif:isNew?true:!!fd.get('aktif')});
+    const rec=Object.assign({},stripId(old),{nama,no,username:u,jabatan:fd.get('jabatan'),hp:String(fd.get('hp')||'').trim(),alamat:String(fd.get('alamat')||'').trim(),tglGabung:tg,aktif:isNew?true:!!fd.get('aktif')});
     let pw=null,prov=null;
     if(isNew){
       pw=String(fd.get('pw')||'');if(pw&&pw.length<6)return toast('Kata sandi minimal 6 karakter','bad');if(!pw)pw=randPw();
@@ -1348,6 +1358,106 @@ async function removeDemo(){
   }catch(e){fail(e);}finally{S.busy=false;renderNow();}
 }
 
+/* ---------- Impor anggota dari file CSV ---------- */
+const IMP_HEAD=['No','Nomor Anggota','Nama Anggota','Status (Aktif / Tidak Aktif)','Username','Password','Nomor HP (opsional)','Alamat (opsional)','Jabatan (opsional)'];
+function csvQ(v){v=v==null?'':String(v);return /["\n;,]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
+function impTemplate(){
+  const rows=[IMP_HEAD,
+    ['1','A-001','(contoh) Budi Santoso','Aktif','a-001','sandi123','081234567890','Jl. Merdeka No. 1, Majenang',JABATAN[0]],
+    ['2','A-002','(contoh) Siti Aminah','Tidak Aktif','','','','','']];
+  return '﻿'+rows.map(r=>r.map(csvQ).join(';')).join('\r\n');
+}
+function parseCSV(text){
+  text=String(text||'').replace(/^﻿/,'');
+  const first=text.split(/\r?\n/,1)[0]||'';
+  const cnt=c=>first.split(c).length-1;
+  const d=cnt(';')>=cnt(',')&&cnt(';')>=cnt('\t')?';':(cnt('\t')>cnt(',')?'\t':',');
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){
+      if(c==='"'){if(text[i+1]==='"'){cur+='"';i++;}else q=false;}
+      else cur+=c;
+    }else if(c==='"')q=true;
+    else if(c===d){row.push(cur);cur='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cur);cur='';rows.push(row);row=[];}
+    else cur+=c;
+  }
+  if(cur!==''||row.length){row.push(cur);rows.push(row);}
+  return rows.filter(r=>r.some(x=>String(x).trim()!==''));
+}
+const normH=h=>String(h||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[^a-z0-9]/g,'');
+function buildImport(rows){
+  if(rows.length<2)return {err:'File kosong atau hanya berisi judul kolom.'};
+  const head=rows[0].map(normH),col=k=>head.indexOf(k);
+  const ix={no:col('no'),nomor:col('nomoranggota'),nama:col('namaanggota'),status:col('status'),user:col('username'),pw:col('password'),hp:head.findIndex(h=>h==='nomorhp'||h==='hp'),alamat:col('alamat'),jab:col('jabatan')};
+  if(ix.nama<0||ix.nomor<0)return {err:'Judul kolom tidak dikenali. Pakai template dari tombol “Unduh template”, minimal ada kolom “Nomor Anggota” dan “Nama Anggota”.'};
+  const g=(r,k)=>ix[k]>=0?String(r[ix[k]]==null?'':r[ix[k]]).trim():'';
+  const jabOf=v=>{const t=v.toLowerCase().replace(/\s+/g,' ');if(!t)return JABATAN[0];const m=JABATAN.find(j=>j.toLowerCase()===t);if(m)return m;if(/^(karyawan|tu|tata usaha)/.test(t))return JABATAN[3];return null;};
+  const aktifOf=v=>{const t=v.toLowerCase().replace(/\s+/g,' ').trim();if(!t||/^(aktif|a|ya|y|yes|1|true)$/.test(t))return true;if(/^(tidak ?aktif|non ?aktif|nonaktif|tidak|t|no|n|0|false|keluar)$/.test(t))return false;return null;};
+  const okRows=[],errs=[],seenU=new Set(),seenN=new Set();let skip=0;
+  const nums=S.anggota.map(x=>parseInt(String(x.no||'').replace(/\D/g,''),10)||0);let nextN=Math.max(0,...nums);
+  rows.slice(1).forEach((r,i)=>{
+    const line=i+2,nama=g(r,'nama');
+    if(/^\(contoh\)/i.test(nama)){skip++;return;}
+    const bad=m=>errs.push('Baris '+line+(nama?' ('+nama+')':'')+': '+m);
+    if(!nama)return bad('nama anggota kosong.');
+    let no=g(r,'nomor');if(!no){nextN++;no='A-'+String(nextN).padStart(3,'0');}
+    const nk=no.toLowerCase();
+    if(seenN.has(nk))return bad('nomor anggota '+no+' dobel di file.');
+    if(S.anggota.some(x=>String(x.no||'').toLowerCase()===nk))return bad('nomor anggota '+no+' sudah terdaftar.');
+    const ak=aktifOf(g(r,'status'));if(ak===null)return bad('status “'+g(r,'status')+'” tidak dikenal. Isi Aktif atau Tidak Aktif.');
+    const jb=jabOf(g(r,'jab'));if(!jb)return bad('jabatan “'+g(r,'jab')+'” tidak dikenal. Pilihan: '+JABATAN.join(', ')+'.');
+    const u=(g(r,'user')||no).toLowerCase();
+    if(!USER_RE.test(u))return bad('username “'+u+'” tidak valid (3–30 karakter: huruf kecil, angka, titik, strip).');
+    if(seenU.has(u))return bad('username '+u+' dobel di file.');
+    if(userTaken(u,''))return bad('username '+u+' sudah dipakai.');
+    const pw=g(r,'pw');if(pw&&pw.length<6)return bad('password minimal 6 karakter.');
+    seenN.add(nk);seenU.add(u);
+    okRows.push({nama,no,jabatan:jb,aktif:ak,username:u,pw:pw||randPw(),gen:!pw,hp:g(r,'hp'),alamat:g(r,'alamat')});
+  });
+  return {ok:okRows,errs,skip};
+}
+function impPreview(res,fname){
+  const e=res.errs,list=e.slice(0,15).map(x=>'<li>'+esc(x)+'</li>').join('');
+  openModal('<h3>Pratinjau impor</h3><p class="mut sm">'+esc(fname)+'</p>'+
+    '<div class="led"><span>Siap diimpor</span><b>'+res.ok.length+' anggota</b></div>'+
+    (res.ok.some(x=>!x.aktif)?'<div class="led"><span>Berstatus tidak aktif (tanpa akses masuk)</span><b>'+res.ok.filter(x=>!x.aktif).length+'</b></div>':'')+
+    '<div class="led"><span>Bermasalah (dilewati)</span><b>'+e.length+'</b></div>'+
+    (res.skip?'<div class="led"><span>Baris contoh (dilewati)</span><b>'+res.skip+'</b></div>':'')+
+    (e.length?'<p class="sm" style="margin-top:10px"><b>Yang perlu diperbaiki di file:</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:180px;overflow:auto">'+list+(e.length>15?'<li>…dan '+(e.length-15)+' lainnya</li>':'')+'</ul>':'')+
+    '<p class="sm mut" style="margin-top:10px">Tanggal bergabung diisi hari ini. Password yang kosong dibuat otomatis dan ditampilkan sekali setelah impor.</p>'+
+    '<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(res.ok.length?'<button class="btn primary" data-act="impgo">Impor '+res.ok.length+' anggota</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
+  S.imp=res.ok;
+}
+async function impRun(){
+  const list=S.imp||[];if(!list.length)return;
+  openModal('<h3>Mengimpor…</h3><p class="mut" id="impprog">0 dari '+list.length+'</p>');
+  const out=[],tg=todayISO();let done=0;
+  const r=await pool(list,async x=>{
+    const prov=await provision(x.username,x.pw),id=uid(),b=S.db.batch();
+    b.set(cl('anggota').doc(id),{nama:x.nama,no:x.no,username:x.username,jabatan:x.jabatan,hp:x.hp,alamat:x.alamat,tglGabung:tg,aktif:x.aktif,uid:prov.uid});
+    if(x.aktif)b.set(cl('users').doc(prov.uid),{role:'anggota',anggotaId:id});
+    b.set(cl('loginmap').doc(x.username),{email:prov.email});
+    await b.commit();
+    out.push({a:{no:x.no,nama:x.nama},u:x.username,pw:x.pw});
+    done++;const el=document.getElementById('impprog');if(el)el.textContent=done+' dari '+list.length;
+  },3);
+  S.imp=null;
+  out.sort((a,b)=>String(a.a.no).localeCompare(String(b.a.no),'id',{numeric:true}));
+  if(out.length)showCredList(out,'Hasil impor: '+out.length+' anggota');else closeModal();
+  toast(r.bad?r.ok+' berhasil, '+r.bad+' gagal. Perbaiki lalu impor ulang sisanya.':r.ok+' anggota diimpor',r.bad?'bad':undefined);
+}
+async function impFile(file){
+  if(!file)return;
+  if(/\.xlsx?$/i.test(file.name))return toast('Simpan dulu sebagai CSV (Save As > CSV) lalu unggah lagi.','bad');
+  if(file.size>2*1024*1024)return toast('File terlalu besar (maksimal 2 MB).','bad');
+  let text;try{text=await file.text();}catch(e){return toast('File tidak bisa dibaca.','bad');}
+  const res=buildImport(parseCSV(text));
+  if(res.err)return toast(res.err,'bad');
+  impPreview(res,file.name);
+}
+
 /* ---------- Pemasangan event ---------- */
 document.addEventListener('click',e=>{
   if(e.target.id==='modal'){closeModal();askFn=null;return;}
@@ -1372,6 +1482,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;
+  if(t.id==='impfile'){impFile(t.files&&t.files[0]);return;}
   if(t.dataset&&t.dataset.showpw){document.querySelectorAll('form[data-form="login"] input[name="pw"]').forEach(i=>{i.type=t.checked?'text':'password';});return;}
   if(t.dataset&&t.dataset.bulk){S.bulk[t.dataset.bulk]=t.dataset.bulk==='bulan'?+t.value:t.value;renderNow();return;}
   const f=t.closest&&t.closest('form[data-live]');
