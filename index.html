@@ -493,6 +493,7 @@ const PWCH='abcdefghjkmnpqrstuvwxyz23456789';
 const randStr=n=>{const a=new Uint32Array(n);crypto.getRandomValues(a);return Array.from(a,x=>PWCH[x%PWCH.length]).join('');};
 const randPw=()=>randStr(8);
 const USER_RE=/^[a-z0-9._-]{3,30}$/;
+const normU=v=>String(v==null?'':v).trim().toLowerCase().replace(/\s+/g,'');
 const cl=n=>S.db.collection(n);
 function userTaken(u,exceptId){
   return S.akun.some(a=>a.id!==exceptId&&String(a.username).toLowerCase()===u)||S.anggota.some(a=>a.id!==exceptId&&(String(a.username||'').toLowerCase()===u||String(a.no||'').toLowerCase()===u));
@@ -1095,7 +1096,7 @@ function stripId(o){const c=Object.assign({},o);delete c.id;return c;}
 const FORM={
   async login(f){
     if(Date.now()<S.lockUntil)return toast('Terlalu banyak percobaan. Tunggu '+Math.ceil((S.lockUntil-Date.now())/1000)+' detik.','bad');
-    const fd=new FormData(f),u=String(fd.get('u')||'').trim().toLowerCase(),pw=String(fd.get('pw')||''),ingat=!!fd.get('ingat');
+    const fd=new FormData(f),u=normU(fd.get('u')),pw=String(fd.get('pw')||''),ingat=!!fd.get('ingat');
     if(!u||!pw)return toast('Isi nama pengguna dan kata sandi','bad');
     const bad=()=>{S.fails++;if(S.fails>=5){S.lockUntil=Date.now()+30000;S.fails=0;}toast('Nama pengguna atau kata sandi salah.','bad');};
     if(!USER_RE.test(u))return bad();
@@ -1148,7 +1149,7 @@ const FORM={
     const fd=new FormData(f),isNew=S.edit==='new',id=isNew?uid():S.edit;
     const nama=String(fd.get('nama')||'').trim(),tg=fd.get('tglGabung'),no=String(fd.get('no')||'').trim();
     if(!nama)return toast('Isi nama anggota','bad');
-    const u=String(fd.get('user')||'').trim().toLowerCase()||no.toLowerCase();
+    const u=normU(fd.get('user'))||normU(no);
     if(!USER_RE.test(u))return toast('Nama pengguna 3–30 karakter: huruf kecil, angka, titik, atau strip.','bad');
     if(userTaken(u,id))return toast('Nama pengguna "'+u+'" sudah dipakai. Pilih yang lain.','bad');
     const old=isNew?{}:S.anggota.find(x=>x.id===id)||{};
@@ -1408,7 +1409,7 @@ function buildImport(rows){
     if(S.anggota.some(x=>String(x.no||'').toLowerCase()===nk))return bad('nomor anggota '+no+' sudah terdaftar.');
     const ak=aktifOf(g(r,'status'));if(ak===null)return bad('status “'+g(r,'status')+'” tidak dikenal. Isi Aktif atau Tidak Aktif.');
     const jb=jabOf(g(r,'jab'));if(!jb)return bad('jabatan “'+g(r,'jab')+'” tidak dikenal. Pilihan: '+JABATAN.join(', ')+'.');
-    const u=(g(r,'user')||no).toLowerCase();
+    const u=normU(g(r,'user')||no);
     if(!USER_RE.test(u))return bad('username “'+u+'” tidak valid (3–30 karakter: huruf kecil, angka, titik, strip).');
     if(seenU.has(u))return bad('username '+u+' dobel di file.');
     if(userTaken(u,''))return bad('username '+u+' sudah dipakai.');
