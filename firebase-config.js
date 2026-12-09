@@ -3,10 +3,21 @@
 // Ganti semua nilai yang berawalan ISI. Berkas ini boleh diunggah ke GitHub:
 // kunci ini bukan rahasia, data dilindungi oleh firestore.rules dan login.
 window.FIREBASE_CONFIG = {
-  apiKey: "ISI_API_KEY",
-  authDomain: "ISI-PROJECT-ID.firebaseapp.com",
-  projectId: "ISI-PROJECT-ID",
-  storageBucket: "ISI-PROJECT-ID.firebasestorage.app",
-  messagingSenderId: "ISI",
-  appId: "ISI"
+ // Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyCRoinfBYIFswDQR4GZqHejqwjZzOTQC24",
+  authDomain: "koperasi-mekar-smpn-1-majenang.firebaseapp.com",
+  projectId: "koperasi-mekar-smpn-1-majenang",
+  storageBucket: "koperasi-mekar-smpn-1-majenang.firebasestorage.app",
+  messagingSenderId: "341720339197",
+  appId: "1:341720339197:web:fbc84600b1e7852aabe494"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
 };
