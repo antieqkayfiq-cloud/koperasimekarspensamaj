@@ -370,6 +370,17 @@ tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 45%,tra
 .struk .sk-f .ttd i{height:5mm;font-size:.95em;display:flex;align-items:flex-end;justify-content:center}
 .struk.dense{font-size:7.6pt}
 .struk.dense th,.struk.dense td{padding:.4mm 1mm}
+.sa-bar{display:flex;gap:8px;justify-content:flex-end;margin:0 0 10px}
+.sa-edit{margin-top:6px}
+.pg.rekap{display:block;padding:12mm 10mm;font-size:8.5pt}
+.pg.rekap h2{margin:0;font-size:13pt;color:#000}
+.pg.rekap p{margin:1mm 0 3mm}
+.pg.rekap table{font-size:8pt;color:#000}
+.pg.rekap th,.pg.rekap td{padding:1.1mm 1mm;border:.2mm solid #555;background:none;color:#000}
+.pg.rekap th{font-size:7pt;letter-spacing:0;background:#eee}
+.pg.rekap td.nm{min-width:0}
+.pg.rekap tr.tot td{font-weight:800}
+.pg.rekap .sign{color:#000;margin-top:6mm}
 </style>
 </head>
 <body>
@@ -1403,13 +1414,82 @@ function viewAwal(E){
     led('Simpanan pokok anggota',a.pokok)+led('Simpanan wajib anggota',a.wajib)+led('Simpanan lebaran anggota',a.lebaran)+led('Simpanan sukarela anggota',a.sukarela)+
     '<div class="led"><span><b>Total simpanan anggota</b></span><b>'+rp(a.simpanan)+'</b></div>'+led('Modal koperasi di luar simpanan',a.modal)+'</div></section>';
   out+=awalCard();
-  const per={};
-  S.simpanan.forEach(x=>{if(x.awal&&x.tgl===y){const q=per[x.anggotaId]||(per[x.anggotaId]={pokok:0,wajib:0,sukarela:0,lebaran:0});if(q[x.tipe]!==undefined)q[x.tipe]+=x.jumlah;}});
-  const T={cols:[{h:'Nama',t:'text'},{h:'Pokok',t:'rp'},{h:'Wajib',t:'rp'},{h:'Lebaran',t:'rp'},{h:'Sukarela',t:'rp'},{h:'Total',t:'rp'}],rows:[]};
-  S.anggota.slice().sort(byNama).forEach(m=>{const x=per[m.id];if(!x)return;T.rows.push([m.nama,x.pokok,x.wajib,x.lebaran,x.sukarela,x.pokok+x.wajib+x.lebaran+x.sukarela]);});
-  T.rows.push({r:['Jumlah ('+T.rows.length+' anggota)',a.pokok,a.wajib,a.lebaran,a.sukarela,a.simpanan],b:true});
-  out+='<section class="card"><h3>Simpanan awal per anggota</h3>'+(T.rows.length>1?tbl(T):'<p class="mut sm">Belum ada simpanan awal. Unggah file simpanan tahun lalu di atas.</p>')+'</section>';
+  const D=awalData(),bisa=!!myJab();
+  const num=v=>'<td class="n">'+rp(v)+'</td>';
+  const body=D.rows.map(r=>'<tr><td class="nm">'+esc(r.a.nama)+(bisa?'<div><button type="button" class="btn sm sa-edit" data-act="saedit" data-id="'+esc(r.a.id)+'" aria-label="Ubah simpanan awal '+esc(r.a.nama)+'">'+ic('edit',16)+'Ubah</button></div>':'')+'</td>'+SA_COL.map(k=>num(r.v[k])).join('')+num(r.total)+'</tr>').join('');
+  const foot='<tr class="tot"><td>Jumlah ('+D.rows.length+' anggota)</td>'+SA_COL.map(k=>num(D.sum[k])).join('')+num(D.sum.total)+'</tr>';
+  const tambah=bisa&&S.anggota.length>D.rows.length;
+  out+='<section class="card"><h3>Simpanan awal per anggota</h3>'+
+    (D.rows.length||tambah?'<div class="sa-bar">'+(tambah?'<button type="button" class="btn sm" data-act="saadd">'+ic('plus',18)+'Tambah</button>':'')+(D.rows.length?'<button type="button" class="btn sm" data-act="sadl" aria-haspopup="dialog">'+ic('down',18)+'Unduh</button>':'')+'</div>':'')+
+    (D.rows.length?'<div class="tw"><table><thead><tr><th>Nama</th>'+['Pokok','Wajib','Lebaran','Sukarela','Total'].map(h=>'<th class="n">'+h+'</th>').join('')+'</tr></thead><tbody>'+body+foot+'</tbody></table></div>':'<p class="mut sm">Belum ada simpanan awal. Unggah file simpanan tahun lalu di atas.</p>')+'</section>';
   return out;
+}
+
+/* ---------- Ubah & unduh simpanan awal per anggota ---------- */
+const SA_COL=['pokok','wajib','lebaran','sukarela'];
+const saRecs=aid=>{const y=S.cfg.tahun+'-01-01';return S.simpanan.filter(x=>x.awal&&x.tgl===y&&(!aid||x.anggotaId===aid));};
+function awalData(){
+  const per={},sum={pokok:0,wajib:0,lebaran:0,sukarela:0,total:0};
+  saRecs().forEach(x=>{const q=per[x.anggotaId]||(per[x.anggotaId]={pokok:0,wajib:0,lebaran:0,sukarela:0});if(q[x.tipe]!==undefined)q[x.tipe]+=x.jumlah;});
+  const rows=S.anggota.slice().sort(byNama).filter(a=>per[a.id]).map(a=>{const v=per[a.id],total=SA_COL.reduce((n,k)=>n+v[k],0);SA_COL.forEach(k=>{sum[k]+=v[k];});sum.total+=total;return {a,v,total};});
+  return {rows,sum};
+}
+function saEditForm(aid){
+  const a=S.anggota.find(x=>x.id===aid);if(!a)return;
+  const recs=saRecs(aid),v={};SA_COL.forEach(k=>{v[k]=recs.filter(x=>x.tipe===k).reduce((n,x)=>n+x.jumlah,0);});
+  const gandaPokok=S.simpanan.some(x=>!x.awal&&x.anggotaId===aid&&x.tipe==='pokok');
+  openModal('<h3>'+(recs.length?'Ubah':'Tambah')+' simpanan awal</h3><p class="mut sm">'+esc((a.no?a.no+' · ':'')+a.nama)+' · per 1 Januari '+S.cfg.tahun+'</p>'+
+    '<form data-form="saedit" data-live="saedit" data-id="'+esc(aid)+'" autocomplete="off" style="display:grid;gap:12px">'+
+    SA_COL.map(k=>'<div class="f"><label for="se_'+k+'">'+TIPE[k]+' (Rp)</label><input id="se_'+k+'" name="'+k+'" class="money" inputmode="numeric" placeholder="0" value="'+(v[k]?nf.format(v[k]):'')+'"></div>').join('')+
+    '<div class="led"><span><b>Total</b></span><b id="se_tot">'+rp(SA_COL.reduce((n,k)=>n+v[k],0))+'</b></div>'+
+    (gandaPokok?'<p class="xs mut">Perhatian: anggota ini juga punya catatan Simpanan Pokok di luar saldo awal. Pastikan tidak tercatat ganda.</p>':'')+
+    (+S.cfg.modalAwal?'<p class="xs mut">Setelah mengubah angka, periksa lagi “Kas awal menurut buku” dan cocokkan ulang modal koperasi bila perlu.</p>':'')+
+    '<div class="row2"><button type="button" class="btn" data-act="mclose">Batal</button><button class="btn primary">Simpan</button></div></form>');
+  const i=document.getElementById('se_pokok');if(i)i.focus();
+}
+function saAddForm(){
+  const ada=new Set(saRecs().map(x=>x.anggotaId)),list=S.anggota.slice().sort(byNama).filter(a=>!ada.has(a.id));
+  openModal('<h3>Tambah simpanan awal</h3><div class="f"><label for="se_a">Anggota yang belum punya saldo awal</label><select id="se_a">'+list.map(a=>'<option value="'+esc(a.id)+'">'+esc((a.no?a.no+' · ':'')+a.nama)+'</option>').join('')+'</select></div><div class="row2"><button type="button" class="btn" data-act="mclose">Batal</button><button type="button" class="btn primary" data-act="saaddok">Lanjut</button></div>');
+}
+function saDownloadMenu(){
+  openModal('<h3>Unduh simpanan awal per anggota</h3><p class="mut sm">'+awalData().rows.length+' anggota · per 1 Januari '+S.cfg.tahun+'</p>'+
+    '<button type="button" class="btn block primary" data-act="saxlsx">'+ic('down',20)+'Excel (.xlsx)</button>'+
+    '<button type="button" class="btn block" data-act="sacsv">'+ic('down',20)+'CSV</button>'+
+    '<button type="button" class="btn block" data-act="sapdf">'+ic('doc',20)+'PDF / Cetak</button>'+
+    '<button type="button" class="btn block" data-act="mclose">Tutup</button>');
+}
+function awalTable(){
+  const D=awalData();
+  const rows=[['No','Nomor Anggota','Nama Anggota'].concat(SA_COL.map(k=>TIPE[k]),['Total'])];
+  D.rows.forEach((r,i)=>rows.push([i+1,r.a.no||'',r.a.nama].concat(SA_COL.map(k=>r.v[k]),[r.total])));
+  return {D,rows,foot:['Jumlah','',''].concat(SA_COL.map(k=>D.sum[k]),[D.sum.total])};
+}
+const saName=()=>'Simpanan-Awal-'+S.cfg.tahun;
+function saCsv(){
+  const t=awalTable();
+  saveFile(saName()+'.csv','﻿'+t.rows.concat([t.foot]).map(r=>r.map(csvQ).join(';')).join('\r\n'));
+}
+async function saXlsx(){
+  try{
+    await loadXLSX();
+    const t=awalTable(),ws=XLSX.utils.aoa_to_sheet([[S.cfg.nama],['Simpanan awal per anggota, per 1 Januari '+S.cfg.tahun],[]].concat(t.rows,[t.foot]));
+    ws['!cols']=[6,16,32,18,18,18,20,18].map(w=>({wch:w}));
+    Object.keys(ws).forEach(k=>{if(k[0]!=='!'&&ws[k].t==='n'&&XLSX.utils.decode_cell(k).c>=3)ws[k].z='#,##0';});
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Simpanan Awal');
+    XLSX.writeFile(wb,saName()+'.xlsx');
+  }catch(e){console.error(e);toast('Excel gagal dibuat. Periksa internet, atau unduh CSV.','bad');}
+}
+function saPrint(){
+  const t=awalTable(),per=34,pages=[],n=v=>nf.format(v);
+  for(let i=0;i<t.D.rows.length;i+=per)pages.push(t.D.rows.slice(i,i+per));
+  const head='<tr><th>No</th><th>No. Agt</th><th>Nama Anggota</th><th class="n">Pokok</th><th class="n">Wajib</th><th class="n">Lebaran</th><th class="n">Sukarela</th><th class="n">Total</th></tr>';
+  const html=pages.map((pg,p)=>'<div class="pg rekap"><h2>'+esc(S.cfg.nama)+'</h2><p>Simpanan awal per anggota · per 1 Januari '+S.cfg.tahun+' · dalam rupiah · halaman '+(p+1)+' dari '+pages.length+'</p><table><thead>'+head+'</thead><tbody>'+
+    pg.map((r,i)=>'<tr><td>'+(p*per+i+1)+'</td><td>'+esc(r.a.no||'')+'</td><td class="nm">'+esc(r.a.nama)+'</td>'+SA_COL.map(k=>'<td class="n">'+n(r.v[k])+'</td>').join('')+'<td class="n">'+n(r.total)+'</td></tr>').join('')+
+    (p===pages.length-1?'<tr class="tot"><td colspan="3">Jumlah ('+t.D.rows.length+' anggota)</td>'+SA_COL.map(k=>'<td class="n">'+n(t.D.sum[k])+'</td>').join('')+'<td class="n">'+n(t.D.sum.total)+'</td></tr>':'')+
+    '</tbody></table>'+(p===pages.length-1?signBlock():'')+'</div>').join('');
+  const root=document.getElementById('printroot');
+  root.innerHTML='<div class="pv-bar"><b>Simpanan awal · '+pages.length+' lembar A4</b><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="strukclose">Tutup</button><button class="btn primary" data-act="saprintgo">Cetak / Simpan PDF</button></div></div><div class="pv-scroll" id="pvs"><div class="pv-pages" id="pvp">'+html+'</div></div>';
+  closeModal();root.classList.add('on');fitPreview();
 }
 let _xlsxP=null;
 function loadXLSX(){
@@ -1454,6 +1534,7 @@ async function saFile(file){
   const items=[],errs=[],ganda=[],seen=new Set(),Y=S.cfg.tahun;let total=0;
   rows.slice(1).forEach((r,n)=>{
     const key=no<0?'':String(r[no]==null?'':r[no]).trim().toLowerCase(),nk=nmI<0?'':normH(r[nmI]);
+    if(!key&&!nk)return;
     let a=key&&key!=='0'&&S.anggota.find(x=>String(x.no||'').toLowerCase()===key);
     if(!a&&nk)a=S.anggota.find(x=>normH(x.nama)===nk);
     if(!a||seen.has(a.id)){errs.push('Baris '+(n+2)+': '+(r[nmI]||key||'tanpa nama')+' tidak ditemukan di daftar anggota atau dobel.');return;}
@@ -1768,6 +1849,14 @@ const ACT={
   impgo(){impRun();},
   sttemplate(){stTemplate();},
   satemplate(){saTemplate();},
+  saedit(t){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');saEditForm(t.dataset.id);},
+  saadd(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');saAddForm();},
+  saaddok(){const s=document.getElementById('se_a');if(s&&myJab())saEditForm(s.value);},
+  sadl(){saDownloadMenu();},
+  saxlsx(){closeModal();saXlsx();},
+  sacsv(){closeModal();saCsv();},
+  sapdf(){saPrint();},
+  saprintgo(){window.print();},
   awalanggota(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');const res=buildImport(parseCSV(AWAL_ANGGOTA_CSV));if(res.err)return toast(res.err,'bad');impPreview(res,'Data bawaan: 55 anggota 2026');},
   awalsaldo(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');if(!S.anggota.length)return toast('Muat 55 anggota dulu (langkah 1).','bad');saFile({text:async()=>AWAL_SALDO_CSV});},
   saupload(){const f=document.getElementById('safile');if(f){f.value='';f.click();}},
@@ -2022,6 +2111,26 @@ const FORM={
     if(jml<=0)return toast('Isi jumlah','bad');
     if(await put('usaha',uid(),{jenis:fd.get('jenis'),kategori:fd.get('kategori'),jumlah:jml,tgl:fd.get('tgl'),ket:String(fd.get('ket')||'').trim()})){toast('Tersimpan: '+fd.get('kategori')+' '+rp(jml));renderNow();}
   },
+  async saedit(f){
+    if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
+    const aid=f.dataset.id,Y=S.cfg.tahun,recs=saRecs(aid),baru={};
+    if(!S.anggota.some(a=>a.id===aid))return toast('Anggota tidak ditemukan.','bad');
+    const saldo=engine(S).balances('9999-12-31').per[aid]||{};
+    for(const k of SA_COL){
+      baru[k]=val(f.elements[k].value);
+      const lama=recs.filter(x=>x.tipe===k).reduce((n,x)=>n+x.jumlah,0),sisa=(saldo[k]||0)-lama+baru[k];
+      if(baru[k]<lama&&sisa<0)return toast(TIPE[k]+' minimal '+rp(baru[k]-sisa)+' karena sudah ada penarikan.','bad');
+    }
+    const b=S.db.batch();
+    SA_COL.forEach(k=>{
+      const id='sa_'+Y+'_'+aid+'_'+k;
+      recs.filter(x=>x.tipe===k&&x.id!==id).forEach(x=>b.delete(cl('simpanan').doc(x.id)));
+      if(baru[k])b.set(cl('simpanan').doc(id),{anggotaId:aid,tipe:k,jenis:'setor',jumlah:baru[k],tgl:Y+'-01-01',ket:'Saldo awal '+Y,awal:true});
+      else if(recs.some(x=>x.id===id))b.delete(cl('simpanan').doc(id));
+    });
+    try{await b.commit();}catch(e){return fail(e);}
+    closeModal();toast('Simpanan awal '+nm(aid)+' disimpan');renderNow();
+  },
   async kasawal(f){
     if(!myJab())return;
     const a=saldoAwal(),kas=val(new FormData(f).get('kas')),modal=kas+a.piutang-a.simpanan;
@@ -2045,6 +2154,7 @@ const FORM={
 };
 
 const LIVE={
+  saedit(f){const t=f.querySelector('#se_tot');if(t)t.textContent=rp(SA_COL.reduce((n,k)=>n+val(f.elements[k].value),0));},
   setoran(f){
     const g=n=>val((f.elements[n]||{}).value);
     let tot=g('wajib')+g('sukarela')+g('lebaran');
