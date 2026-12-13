@@ -773,7 +773,22 @@ function viewForcePw(){
    '<button class="btn primary block">Simpan dan lanjutkan</button><button type="button" class="btn block" data-act="logout" style="margin-top:8px">Keluar</button></form>';
 }
 async function saveOwnPw(pw){
-  try{if(S.mode==='anggota'&&S.me&&!S.prevAdmin){const a=meRow();await cl('kredensial').doc(S.me).set({username:String((a&&a.username)||a&&a.no||''),pw:String(pw),diganti:true,tgl:new Date().toISOString()});}}catch(e){console.error(e);}
+  try{
+    const t=new Date().toISOString();
+    if(S.mode==='anggota'&&S.me&&!S.prevAdmin){const a=meRow();await cl('kredensial').doc(S.me).set({username:String((a&&a.username)||a&&a.no||''),pw:String(pw),diganti:true,tgl:t});}
+    else if(S.mode==='admin'&&S.adminId){const k=S.akun.find(x=>x.id===S.adminId);await cl('kredensial').doc(S.adminId).set({username:String((k&&k.username)||''),pw:String(pw),diganti:true,tgl:t});}
+  }catch(e){console.error(e);}
+}
+/* Kotak "kata sandi terbaru" untuk formulir ubah data (anggota atau pengurus). Hanya Ketua/Bendahara. */
+function pwBox(id,form){
+  if(!myJab())return '';
+  const k=S.kred[id];
+  let body;
+  if(k&&k.pw)body='<input id="pwv_'+form+'" class="pwv" type="password" readonly value="'+esc(k.pw)+'" style="font-family:ui-monospace,Menlo,monospace"><label class="chk"><input type="checkbox" data-showpw="3">Tampilkan kata sandi</label>'+
+    '<small>'+(k.diganti?'Diganti sendiri oleh pemilik akun'+(k.tgl?' pada '+esc(String(k.tgl).slice(0,10)):'')+'. ':'Dibuat oleh pengurus'+(k.tgl?' pada '+esc(String(k.tgl).slice(0,10)):'')+'. ')+'Kata sandi terbaru otomatis diperbarui di sini.</small>';
+  else if(k&&k.diganti)body='<input type="text" readonly value="Sudah diganti pemilik akun (tidak tersimpan)"><small>Gunakan Atur ulang kata sandi bila perlu.</small>';
+  else body='<input type="text" readonly value="Belum tersimpan"><small>Kata sandi akun lama tidak bisa dibaca ulang. Atur ulang kata sandi agar tersimpan.'+(S.kredErr?' <b>Aturan koleksi “kredensial” di Firestore belum aktif.</b>':'')+'</small>';
+  return '<div class="f"><label for="pwv_'+form+'">Kata sandi terbaru (hanya terlihat Ketua/Bendahara)</label>'+body+'</div>';
 }
 function amanCard(){
   return '<section class="card"><h3>Keamanan akun</h3><p class="sm mut">Anda bisa mengganti kata sandi kapan saja. Kata sandi terbaru tercatat dan dapat dilihat oleh Ketua atau Bendahara bila Anda lupa.</p><button class="btn block" data-act="mypw">'+ic('key',20)+'Ubah kata sandi saya</button></section>';
@@ -884,6 +899,7 @@ function akunForm(a){
    '<div class="f"><label for="k_nm">Nama lengkap</label><input id="k_nm" name="nama" required value="'+esc(a?a.nama:'')+'"></div>'+
    '<div class="f"><label for="k_jb">Jabatan</label><select id="k_jb" name="jabatan">'+jab.map(j=>'<option'+(a&&a.jabatan===j?' selected':'')+'>'+j+'</option>').join('')+'</select></div>'+
    '<div class="f"><label for="k_u">Nama pengguna</label><input id="k_u" name="user" required autocapitalize="none" autocorrect="off" spellcheck="false" value="'+esc(a?a.username:'')+'"'+(a?' readonly':'')+'><small>Huruf kecil, angka, titik, atau strip (3–30 karakter).</small></div>'+
+   (a?pwBox(a.id,'akn'):'')+
    (self?'<p class="sm mut">Untuk mengubah kata sandi Anda sendiri, pakai tombol “Ubah kata sandi saya”.</p>':'<div class="f"><label for="k_p">Kata sandi'+(a?' baru (kosongkan bila tidak diubah)':'')+'</label><input id="k_p" name="pw" type="password" autocomplete="new-password"><small>Minimal 6 karakter. '+(a?'':'Kosongkan untuk kata sandi bawaan 123456 (wajib diganti saat masuk pertama).')+'</small></div>')+
    '<div class="row2"><button type="button" class="btn" data-act="mclose">Batal</button><button class="btn primary">Simpan</button></div></form>');
 }
@@ -1006,6 +1022,7 @@ function viewFormAnggota(){
    '<div class="f"><label for="a_t">Tanggal bergabung</label><input id="a_t" name="tglGabung" type="date" value="'+esc(a.tglGabung||'')+'" required></div></div>'+
    '<div class="f"><label for="a_al">Alamat (opsional)</label><input id="a_al" name="alamat" value="'+esc(a.alamat||'')+'"></div>'+
    '<div class="f"><label for="a_u">Nama pengguna untuk masuk</label><input id="a_u" name="user" autocapitalize="none" autocorrect="off" spellcheck="false" value="'+esc(a.username||'')+'" placeholder="Kosongkan agar memakai nomor anggota"><small>Huruf kecil, angka, titik, atau strip.</small></div>'+
+   (isNew?'':pwBox(S.edit,'agt'))+
    (isNew?'<div class="f"><label for="a_pw">Kata sandi (minimal 6 karakter)</label><input id="a_pw" name="pw" autocomplete="off" placeholder="Kosongkan agar memakai 123456"><small>Kosongkan untuk kata sandi bawaan 123456. Anggota wajib menggantinya saat masuk pertama.</small></div>'+
      '<label class="step" style="cursor:pointer"><input type="checkbox" name="pokok" '+(S.cfg.pokok>0?'checked':'')+'><span class="tx"><b>Catat Simpanan Pokok awal</b><div class="mut sm">'+rp(S.cfg.pokok)+' pada tanggal bergabung</div></span></label>'
    :'<p class="xs mut">Pilih Tidak Aktif bila anggota sudah keluar. Riwayatnya tetap tersimpan.</p>')+
@@ -1874,7 +1891,7 @@ const ACT={
   akunedit(t){const a=S.akun.find(x=>x.id===t.dataset.id);if(a)akunForm(a);},
   akundel(t){const a=S.akun.find(x=>x.id===t.dataset.id);if(!a)return;
     ask({title:'Hapus akun '+a.nama+'?',text:'Akun ini tidak bisa lagi dipakai masuk.'},'Hapus',async()=>{
-      try{const b=S.db.batch();b.delete(cl('akun').doc(a.id));b.delete(cl('users').doc(a.uid||a.id));b.delete(cl('loginmap').doc(String(a.username).toLowerCase()));await b.commit();toast('Akun dihapus');}catch(e){fail(e);}},true);},
+      try{const b=S.db.batch();b.delete(cl('akun').doc(a.id));b.delete(cl('users').doc(a.uid||a.id));b.delete(cl('loginmap').doc(String(a.username).toLowerCase()));await b.commit();try{await cl('kredensial').doc(a.id).delete();}catch(e){}toast('Akun dihapus');}catch(e){fail(e);}},true);},
   credall(){const akt=S.anggota.filter(a=>a.aktif!==false&&!a.uid);if(!akt.length)return;
     ask({title:'Buat kata sandi untuk '+akt.length+' anggota?',text:'Akun masuk dibuat untuk anggota yang belum punya, dengan kata sandi bawaan 123456. Saat masuk pertama kali, anggota diminta menggantinya.'},'Buat kata sandi',async()=>{
       const out=[];
@@ -1899,12 +1916,14 @@ const ACT={
   credlist(){
     if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
     const rows=credRows(),ada=rows.filter(r=>r.pw).length;
-    const txt=rows.map(r=>(r.a.no?r.a.no+'  ':'')+r.a.nama+'\n    nama pengguna: '+r.u+'\n    kata sandi: '+(r.pw||(r.dg?'(sudah diganti oleh anggota)':'(belum tersimpan, atur ulang kata sandi)'))).join('\n\n');
+    const txtA=rows.map(r=>(r.a.no?r.a.no+'  ':'')+r.a.nama+'\n    nama pengguna: '+r.u+'\n    kata sandi: '+(r.pw||(r.dg?'(sudah diganti oleh anggota)':'(belum tersimpan, atur ulang kata sandi)'))).join('\n\n');
+    const txtP=S.akun.slice().sort(byNama).map(a=>{const k=S.kred[a.id];return (a.jabatan||'Pengurus')+'  '+a.nama+'\n    nama pengguna: '+a.username+'\n    kata sandi: '+(k&&k.pw?k.pw:(k&&k.diganti?'(sudah diganti, tidak tersimpan)':'(belum tersimpan)'));}).join('\n\n');
+    const txt='== PENGURUS ==\n\n'+txtP+'\n\n== ANGGOTA ==\n\n'+txtA;
     openModal('<h3>Nama pengguna dan kata sandi anggota</h3><p class="mut sm">'+ada+' dari '+rows.length+' anggota sudah tersimpan kata sandinya. Akun lama yang dibuat sebelum fitur ini tidak bisa dibaca ulang; atur ulang kata sandinya agar tersimpan. Jika anggota sudah mengganti sendiri, kata sandi di sini tidak berlaku. Simpan dan bagikan daftar ini secara pribadi.</p><textarea id="pinlist" readonly rows="10" style="min-height:240px;padding:10px;line-height:1.5">'+esc(txt)+'</textarea><div class="row2"><button class="btn" data-act="copypin">Salin</button><button class="btn" data-act="credcsv">Unduh CSV</button></div><button class="btn primary block" data-act="mclose" style="margin-top:8px">Tutup</button>');
   },
   credcsv(){
     if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
-    const rows=[['Nomor Anggota','Nama Anggota','Nama Pengguna','Kata Sandi']].concat(credRows().map(r=>[r.a.no||'',r.a.nama,r.u,r.pw]));
+    const rows=[['Jenis','Nomor Anggota','Nama','Nama Pengguna','Kata Sandi']].concat(S.akun.slice().sort(byNama).map(a=>['Pengurus (' +(a.jabatan||'Pengurus')+')','',a.nama,a.username||'',(S.kred[a.id]&&S.kred[a.id].pw)||'']),credRows().map(r=>['Anggota',r.a.no||'',r.a.nama,r.u,r.pw]));
     saveFile('Akun-Anggota-'+todayISO()+'.csv','﻿'+rows.map(r=>r.map(csvQ).join(';')).join('\r\n'));
   },
   copypin(){const ta=$('#pinlist');if(!ta)return;
@@ -2086,6 +2105,7 @@ const FORM={
       b.set(cl('akun').doc(prov.uid),{nama,jabatan:jab,username:u,uid:prov.uid});
       b.set(cl('loginmap').doc(u),{email:prov.email});
       try{await b.commit();}catch(e){return fail(e);}
+      await saveKred(prov.uid,u,pw2);
       closeModal();return toast(pw?'Akun Pengurus dibuat':'Akun Pengurus dibuat dengan kata sandi bawaan 123456. Wajib diganti saat masuk pertama.');
     }
     if(cur.id!==S.adminId&&pw){
@@ -2097,6 +2117,8 @@ const FORM={
       b.set(cl('akun').doc(prov.uid),{nama,jabatan:jab,username:cur.username,uid:prov.uid});
       b.set(cl('loginmap').doc(String(cur.username).toLowerCase()),{email:prov.email});
       try{await b.commit();}catch(e){return fail(e);}
+      await saveKred(prov.uid,cur.username,pw);
+      try{await cl('kredensial').doc(cur.id).delete();}catch(e){}
       closeModal();return toast('Akun Pengurus diperbarui');
     }
     if(!await put('akun',cur.id,Object.assign({},stripId(cur),{nama,jabatan:jab})))return;
@@ -2155,6 +2177,7 @@ const FORM={
       b.set(cl('akun').doc(uid2),{nama,jabatan:jab,username:u,uid:uid2});
       b.set(cl('loginmap').doc(u),{email});
       await b.commit();
+      await saveKred(uid2,u,pw);
       S.booting=false;closeModal();onAuth(cred.user);
     }catch(e){
       if(cred){try{await cred.user.delete();}catch(x){try{await S.auth.signOut();}catch(y){}}}
@@ -2508,7 +2531,7 @@ document.addEventListener('change',e=>{
   if(t.id==='u_b'){S.upl.bulan=+t.value;const E=engine(S),d=document.getElementById('u_d');if(d){const st=E.mStart(S.upl.bulan),en=E.mEnd(S.upl.bulan),td=todayISO();d.value=en<td||st>td?en:td;}return;}
   if(t.id==='k_b'||t.id==='k_p'||t.id==='k_a')return;
   if(t.id==='sp_b'){S.stp.bulan=+t.value;renderNow();return;}
-  if(t.dataset&&t.dataset.showpw){document.querySelectorAll('form[data-form="login"] input[name="pw"],form[data-form="forcepw"] input.pwi,form[data-form="mypw"] input.pwi').forEach(i=>{i.type=t.checked?'text':'password';});return;}
+  if(t.dataset&&t.dataset.showpw){document.querySelectorAll('form[data-form="login"] input[name="pw"],form[data-form="forcepw"] input.pwi,form[data-form="mypw"] input.pwi,input.pwv').forEach(i=>{i.type=t.checked?'text':'password';});return;}
   if(t.dataset&&t.dataset.bulk){S.bulk[t.dataset.bulk]=t.dataset.bulk==='bulan'?+t.value:t.value;renderNow();return;}
   const f=t.closest&&t.closest('form[data-live]');
   if(f&&LIVE[f.dataset.live])LIVE[f.dataset.live](f,t,true);
