@@ -619,11 +619,12 @@ function engine(D){
     }
     // 7 Ketertiban simpanan wajib
     {
-      const w=wajibStatus(m);
+      const mw=asOf<mEnd(m)&&m>1?m-1:m; /* bulan berjalan belum selesai: nilai bulan terakhir yang sudah penuh */
+      const w=wajibStatus(mw);
       if(w.aktif.length>0){
         const v=w.paid.size/w.aktif.length*100;
         const v2=(w.aktif.length-w.belum.length)/w.aktif.length*100;
-        add('tertib','Anggota yang sudah bayar simpanan wajib '+MONTHS[m-1],v2,'pct',v2>=90?2:v2>=70?1:0,
+        add('tertib','Anggota yang sudah bayar simpanan wajib '+MONTHS[mw-1],v2,'pct',v2>=90?2:v2>=70?1:0,
           (w.aktif.length-w.belum.length)+' dari '+w.aktif.length+' anggota aktif sudah setor. Acuan baik: 90% ke atas.',
           v2>=90?'Anggota tertib membayar simpanan wajib.':'Ingatkan anggota yang belum setor. Pertimbangkan potong gaji otomatis yang disepakati anggota.');
         void v;
@@ -1278,13 +1279,17 @@ function uploadAngsuranCard(E){
    '<div class="f"><label for="u_d">Tanggal pencatatan</label><input id="u_d" type="date" value="'+tglDef+'"></div></div>'+
    '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="angtemplate">'+ic('down',20)+'Unduh template</button><button type="button" class="btn primary" data-act="stupload">'+ic('up',20)+'Unggah file</button></div>'+
    '<input type="file" id="sfile" accept=".csv,.txt,text/csv" hidden>'+
-   '<p class="xs mut">Template berisi anggota yang punya pinjaman berjalan, dengan angsuran yang disarankan sudah terisi. Kolom Angsuran Pinjaman 1, 2, 3 mengikuti urutan pinjaman (tanggal cair terlama dulu) dan diisi total bayar (pokok + bunga). Kolom simpanan boleh dikosongkan. Angsuran yang sudah tercatat dilewati; mengunggah ulang file yang sama aman.</p></section>';
+   '<p class="xs mut">Template berisi anggota yang punya pinjaman berjalan, dengan angsuran yang disarankan sudah terisi. Kolom Angsuran Pinjaman 1, 2, 3 mengikuti urutan pinjaman (tanggal cair terlama dulu) dan diisi total bayar (pokok + bunga). Kolom simpanan boleh dikosongkan. Angsuran yang sudah tercatat dilewati; mengunggah ulang file yang sama aman.</p>'+
+   '<h3>Angsuran / pelunasan sebrakan</h3>'+
+   '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="sbatemplate">'+ic('down',20)+'Template sebrakan</button><button type="button" class="btn primary" data-act="sbaupload">'+ic('up',20)+'Unggah sebrakan</button></div>'+
+   '<input type="file" id="sbafile" accept=".csv,.txt,text/csv" hidden>'+
+   '<p class="xs mut">Template berisi sebrakan yang belum lunas. Isi Tanggal Bayar; baris tanpa tanggal diabaikan. Jenis Pelunasan: Pokok kosong berarti seluruh sisa. Jenis Angsuran: isi Pokok yang dibayar. Bunga kosong dihitung otomatis. Sebrakan tidak lagi masuk kolom Angsuran Pinjaman 1, 2, 3.</p></section>';
 }
 function angTemplate(){
   const E=engine(S),bl=(S.upl&&S.upl.bulan)||+E.today().slice(5,7),st=E.mStart(bl),jan=S.cfg.tahun+'-01-01';
   const rows=[UP_HEAD];
   S.anggota.filter(a=>a.aktif!==false).sort((a,b)=>String(a.no||'').localeCompare(String(b.no||''),'id',{numeric:true})).forEach(a=>{
-    const ls=memberLoans(E,a.id);if(!ls.length)return;
+    const ls=memberLoans(E,a.id).filter(l=>!isSebrakan(l));if(!ls.length)return;
     const rec=recorded(a.id,bl);
     const v=[0,1,2].map(i=>{const l=ls[i];if(!l||!(l.tgl<st||l.tgl===jan)||rec.l[l.id])return '';return loanSug(l).total;});
     rows.push([a.no||'',a.nama,'','','',v[0],v[1],v[2]]);
@@ -1307,6 +1312,11 @@ function amtOf(v){
   if(!/^[\d.,]+$/.test(t))return NaN;
   return parseInt(t.replace(/\D/g,''),10)||0;
 }
+/* ---------- Anti data ganda ---------- */
+function cocok(list,used,fn){const x=list.find(p=>!used.has(p)&&fn(p));if(x)used.add(x);return x;}
+function timpaItem(col,old,data){const d=Object.assign({},old,data);delete d.id;delete d.dicatat;return {col,id:old.id,data:d};}
+function timpaBox(n){return n?'<label class="sm" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="timpa" style="width:auto;margin-top:3px"><span><b>Timpa '+n+' data yang sama persis</b><br><span class="mut">Data lama diperbarui, tidak menambah data baru.</span></span></label>':'';}
+const mauTimpa=()=>!!(document.getElementById('timpa')||{}).checked;
 function buildSetor(rows,bulan){
   if(rows.length<2)return {err:'File kosong atau hanya berisi judul kolom.'};
   const E=engine(S),st=E.mStart(bulan),en=E.mEnd(bulan);
@@ -1318,7 +1328,7 @@ function buildSetor(rows,bulan){
   const paid={};
   S.simpanan.filter(t=>!t.awal&&t.jenis==='setor'&&t.tgl>=st&&t.tgl<=en).forEach(t=>{paid[t.anggotaId+'|'+t.tipe]=1;});
   const g=(r,k)=>ix[k]>=0?String(r[ix[k]]==null?'':r[ix[k]]).trim():'';
-  const items=[],errs=[],dup=[],seen=new Set(),tot={wajib:0,sukarela:0,lebaran:0,angsuran:0};let skip=0,kosong=0;
+  const items=[],same=[],used=new Set(),errs=[],dup=[],seen=new Set(),tot={wajib:0,sukarela:0,lebaran:0,angsuran:0};let skip=0,kosong=0;
   rows.slice(1).forEach((r,i)=>{
     const line=i+2,nm0=g(r,'nama'),no=g(r,'no');
     if(/^\(contoh\)/i.test(nm0)){skip++;return;}
@@ -1335,21 +1345,21 @@ function buildSetor(rows,bulan){
     if(seen.has(a.id)){errs.push(label+': anggota muncul lebih dari satu kali di file.');return;}
     seen.add(a.id);
     if(manualAktif(a.id,bulan)){dup.push(a.nama+' · sudah input manual');return;}
-    const loans=memberLoans(E,a.id),rec=recorded(a.id,bulan);
+    const rec=recorded(a.id,bulan),loans=E.loans('9999-12-31').filter(l=>l.anggotaId===a.id&&(l.sisa>0||rec.l[l.id])&&!isSebrakan(l)).sort((x,y)=>x.tgl.localeCompare(y.tgl)||String(x.id).localeCompare(String(y.id)));
     Object.keys(amts).forEach(k=>{
       if(k[0]==='p'){
         const l=loans[+k[1]-1],j=amts[k];
         if(!l){errs.push(label+': Pinjaman '+k[1]+' tidak ada.');return;}
-        if(rec.l[l.id]){dup.push(a.nama+' · Angsuran pinjaman '+k[1]);return;}
+        if(rec.l[l.id]){const o=cocok(S.angsuran,used,p=>p.anggotaId===a.id&&p.pinjamanId===l.id&&!p.setoranId&&p.tgl>=st&&p.tgl<=en&&(p.pokok||0)+(p.bunga||0)===j);if(o){same.push(Object.assign(timpaItem('angsuran',o,{}),{amt:j}));return;}dup.push(a.nama+' · Angsuran pinjaman '+k[1]);return;}
         const bg=Math.min(j,loanSug(l).bunga);
         if(j-bg>l.sisa){errs.push(label+': angsuran pinjaman '+k[1]+' melebihi sisa.');return;}
         items.push({id:a.id,nama:a.nama,loan:l.id,pokok:j-bg,bunga:bg,amt:j});tot.angsuran+=j;return;
       }
-      if(paid[a.id+'|'+k]){dup.push(a.nama+' · '+TIPE[k]);return;}
+      if(paid[a.id+'|'+k]){const o=cocok(S.simpanan,used,p=>p.anggotaId===a.id&&p.tipe===k&&p.jenis==='setor'&&!p.awal&&!p.setoranId&&p.tgl>=st&&p.tgl<=en&&p.jumlah===amts[k]);if(o){same.push(Object.assign(timpaItem('simpanan',o,{}),{amt:amts[k]}));return;}dup.push(a.nama+' · '+TIPE[k]);return;}
       items.push({id:a.id,nama:a.nama,tipe:k,amt:amts[k]});tot[k]+=amts[k];
     });
   });
-  return {items,errs,dup,tot,skip,kosong,bulan};
+  return {items,same,errs,dup,tot,skip,kosong,bulan};
 }
 function stPreview(res,fname,tgl){
   const e=res.errs,n=res.items.length,sum=res.tot.wajib+res.tot.sukarela+res.tot.lebaran+res.tot.angsuran;
@@ -1363,11 +1373,13 @@ function stPreview(res,fname,tgl){
    (res.dup.length?'<p class="sm" style="margin-top:8px"><b>Dilewati agar tidak ganda ('+res.dup.length+'):</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:110px;overflow:auto">'+ls(res.dup)+'</ul>':'')+
    (e.length?'<p class="sm" style="margin-top:8px"><b>Perlu diperbaiki di file ('+e.length+'):</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:150px;overflow:auto">'+ls(e)+'</ul>':'')+
    (res.kosong?'<p class="xs mut" style="margin-top:6px">'+res.kosong+' baris tanpa jumlah diabaikan.</p>':'')+
-   '<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(n?'<button class="btn primary" data-act="stgo">Simpan '+n+' setoran</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
-  S.stUp={items:res.items,bulan:res.bulan,tgl};
+   timpaBox(res.same.length)+'<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(n||res.same.length?'<button class="btn primary" data-act="stgo">Simpan</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
+  S.stUp={items:res.items,same:res.same,bulan:res.bulan,tgl};
 }
 async function stRun(){
-  const u=S.stUp;if(!u||!u.items.length||!myJab())return;
+  const u=S.stUp;if(!u||!myJab())return;
+  const ulang=mauTimpa()?u.same:[];
+  if(!u.items.length&&!ulang.length){toast('Tidak ada data yang disimpan. Centang “Timpa” untuk memperbarui.','bad');return;}
   S.stUp=null;
   openModal('<h3>Menyimpan…</h3><p class="mut">Mohon tunggu.</p>');
   const by={};
@@ -1380,88 +1392,132 @@ async function stRun(){
   const r=await pool(Object.keys(by),async id=>{const x=await postPengurus(id,u.bulan,by[id]);n+=x.n;sum+=x.sum;},4);
   closeModal();
   const lewat=u.items.length-n;
-  toast(n+' catatan tersimpan ('+rp(sum)+')'+(lewat?', '+lewat+' tidak disimpan':'')+(r.bad?'. '+r.bad+' anggota gagal, unggah ulang file.':''),r.bad?'bad':'');
+  const t=await pool(ulang,async x=>{if(!await put(x.col,x.id,x.data))throw new Error('gagal');},4);
+  toast(n+' catatan tersimpan ('+rp(sum)+')'+(ulang.length?', '+t.ok+' ditimpa':'')+(t.bad?', '+t.bad+' gagal ditimpa':'')+(lewat?', '+lewat+' tidak disimpan':'')+(r.bad?'. '+r.bad+' anggota gagal, unggah ulang file.':''),r.bad?'bad':'');
   renderNow();
 }
 
 /* ---------- Upload pengeluaran: penarikan simpanan (CSV) ---------- */
-const PG_HEAD=['Nomor Anggota','Nama Anggota','Tanggal','Jenis Simpanan','Jumlah','Keterangan'];
+const PG_HEAD=['Nomor Anggota','Nama Anggota','Tanggal','Jenis Pengeluaran','Jumlah','Keterangan','Lama Angsuran (bulan)','Bunga per Bulan (%)'];
+const PG_LBL={tarik:'Penarikan simpanan',sebrakan:'Pinjaman sebrakan',pinjaman:'Pencairan pinjaman',biaya:'Biaya operasional'};
 function uploadPengeluaranCard(){
   if(!myJab())return '<section class="card"><h3>Upload pengeluaran</h3><p class="sm mut">Hanya akun berjabatan Ketua atau Bendahara yang dapat mengunggah.</p></section>';
-  return '<section class="card" id="pgcard"><div><h3>Upload pengeluaran (penarikan simpanan)</h3><p class="mut sm">Catat banyak penarikan simpanan sekaligus dari file CSV. Setiap baris mengurangi saldo simpanan anggota dan kas koperasi, sehingga neraca tetap seimbang.</p></div>'+
+  return '<section class="card" id="pgcard"><div><h3>Upload pengeluaran</h3><p class="mut sm">Satu file untuk penarikan simpanan, pinjaman sebrakan, pencairan pinjaman, dan biaya operasional.</p></div>'+
    '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="pgtemplate">'+ic('down',20)+'Unduh template</button><button type="button" class="btn primary" data-act="pgupload">'+ic('up',20)+'Unggah file</button></div>'+
    '<input type="file" id="pgfile" accept=".csv,.txt,text/csv" hidden>'+
-   '<p class="xs mut">Kolom: Nomor Anggota, Nama Anggota, Tanggal (2026-03-31 atau 31/03/2026), Jenis Simpanan (Lebaran, Sukarela, Wajib, atau Pokok), Jumlah, Keterangan (boleh kosong). Penarikan yang sudah tercatat dilewati; mengunggah ulang file yang sama aman. Pencairan pinjaman dicatat lewat Upload pinjaman.</p></section>';
+   '<p class="xs mut">Jenis Pengeluaran: Lebaran, Sukarela, Wajib, Pokok, Sebrakan, Pinjaman, Biaya, atau nama kategori biaya ('+esc(KAT_B.join(', '))+'). Biaya tidak perlu nomor anggota. Sebrakan selalu 1 bulan (bunga kosong = 0,8%). Data ganda ditolak; yang sama persis bisa dipilih untuk ditimpa.</p></section>';
 }
 function pgTemplate(){
-  const Y=S.cfg.tahun,rows=[PG_HEAD];
-  rows.push(['A-001','(contoh) Budi Santoso',Y+'-03-31','Lebaran',1200000,'Penarikan Simpanan Lebaran']);
+  const Y=S.cfg.tahun,c='(contoh) Budi Santoso';
+  const rows=[PG_HEAD,['A-001',c,Y+'-03-31','Lebaran',1200000,'Penarikan Simpanan Lebaran','',''],
+    ['A-001',c,Y+'-03-31','Sebrakan',5000000,'',1,'0,8'],['A-001',c,Y+'-03-31','Pinjaman',10000000,'',10,String(S.cfg.bunga).replace('.',',')],
+    ['','(contoh)',Y+'-03-31','ATK & Cetak',150000,'Beli kertas','','']];
   saveFile('Template-Upload-Pengeluaran.csv','\ufeff'+rows.map(r=>r.map(csvQ).join(';')).join('\r\n'));
 }
 function buildPengeluaran(rows){
   if(rows.length<2)return {err:'File kosong atau hanya berisi judul kolom.'};
-  const head=rows[0].map(normH),col=k=>head.indexOf(k);
-  const ix={no:col('nomoranggota'),nama:col('namaanggota'),tgl:col('tanggal'),jenis:col('jenissimpanan'),jml:col('jumlah'),ket:col('keterangan')};
-  if(ix.no<0&&ix.nama<0)return {err:'Judul kolom tidak dikenali. Pakai template dari tombol “Unduh template”.'};
-  if(ix.jml<0||ix.tgl<0||ix.jenis<0)return {err:'Kolom Tanggal, Jenis Simpanan, dan Jumlah wajib ada. Pakai template dari tombol “Unduh template”.'};
+  const head=rows[0].map(normH),col=(...k)=>head.findIndex(h=>k.includes(h));
+  const ix={no:col('nomoranggota'),nama:col('namaanggota'),tgl:col('tanggal','tanggalcair'),jenis:col('jenispengeluaran','jenissimpanan'),jml:col('jumlah','jumlahpinjaman'),ket:col('keterangan'),tenor:col('lamaangsuran'),bunga:col('bungaperbulan'),metode:col('carahitungbunga'),status:col('jenis')};
+  const filePj=ix.jenis<0&&head.includes('jumlahpinjaman');
+  if(ix.jml<0||ix.tgl<0||(ix.jenis<0&&!filePj))return {err:'Judul kolom tidak dikenali. Pakai template dari tombol “Unduh template”.'};
   const E=engine(S),Y=S.cfg.tahun,g=(r,k)=>ix[k]>=0?String(r[ix[k]]==null?'':r[ix[k]]).trim():'';
-  const items=[],errs=[],dup=[],warn=[],seen={},pend={};let skip=0,kosong=0;
-  const have=new Set(S.simpanan.map(p=>p.id));
-  const tot={lebaran:0,sukarela:0,wajib:0,pokok:0,n:0};
+  const norm=v=>v.toLowerCase().replace(/\s+/g,' ');
+  const items=[],same=[],used=new Set(),seen=new Set(),errs=[],dup=[],warn=[],pend={},tot={tarik:0,sebrakan:0,pinjaman:0,biaya:0};let kosong=0;
+  const have={};['simpanan','pinjaman','usaha'].forEach(c=>{have[c]=new Set(S[c].map(p=>p.id));});
   rows.slice(1).forEach((r,i)=>{
-    const line=i+2,nm0=g(r,'nama'),no=g(r,'no');
-    if(r.every(c=>String(c==null?'':c).trim()===''))return;
-    if(/^\(contoh\)/i.test(nm0)){skip++;return;}
-    const label='Baris '+line+(nm0?' ('+nm0+')':no?' ('+no+')':'');
-    let a=null;
-    if(no)a=S.anggota.find(x=>String(x.no||'').toLowerCase()===no.toLowerCase());
-    if(!a&&nm0)a=S.anggota.find(x=>String(x.nama).toLowerCase().replace(/\s+/g,' ')===nm0.toLowerCase().replace(/\s+/g,' '));
-    const raw=g(r,'jml');if(raw===''){kosong++;return;}
+    const nm=g(r,'nama'),no=g(r,'no'),raw=g(r,'jml');
+    if(r.every(c=>String(c==null?'':c).trim()==='')||/^\(contoh\)/i.test(nm))return;
+    const label='Baris '+(i+2)+(nm?' ('+nm+')':''),bad=t=>{errs.push(label+': '+t);};
     const jml=amtOf(raw);
-    if(Number.isNaN(jml)){errs.push(label+': jumlah “'+raw+'” tidak valid.');return;}
+    if(Number.isNaN(jml))return bad('jumlah “'+raw+'” tidak valid.');
     if(jml<=0){kosong++;return;}
-    if(!a){errs.push(label+': anggota tidak ditemukan (cek nomor atau nama).');return;}
-    const jr=g(r,'jenis').toLowerCase().replace(/[^a-z]/g,'').replace(/^simpanan/,'').replace(/^tarik/,'');
-    const tipe={lebaran:'lebaran',sukarela:'sukarela',wajib:'wajib',pokok:'pokok'}[jr];
-    if(!tipe){errs.push(label+': Jenis Simpanan harus Lebaran, Sukarela, Wajib, atau Pokok.');return;}
     const tgl=pjDate(g(r,'tgl'));
-    if(!tgl){errs.push(label+': tanggal kosong atau salah format.');return;}
-    const dd=new Date(tgl+'T00:00:00');if(Number.isNaN(dd.getTime())||dd.getMonth()+1!==+tgl.slice(5,7)||dd.getDate()!==+tgl.slice(8,10)){errs.push(label+': tanggal “'+tgl+'” tidak valid.');return;}
-    if(!tgl.startsWith(Y+'-')){errs.push(label+': tanggal harus di tahun '+Y+'.');return;}
-    if(terkunci(tgl)){errs.push(label+': bulan itu sudah ditutup buku.');return;}
-    const key='pgup-'+a.id+'-'+tgl.replace(/-/g,'')+'-'+tipe+'-'+jml,n=(seen[key]=(seen[key]||0)+1),id=key+'-'+n;
-    if(have.has(id)){dup.push(a.nama+' · '+fmtDate(tgl)+' · '+TIPE[tipe]+' · '+rp(jml));return;}
-    const saldo=((E.balances(tgl).per[a.id]||{})[tipe]||0)-(pend[a.id+'|'+tipe]||0);
-    if(saldo<jml)warn.push(a.nama+' · '+TIPE[tipe]+': saldo '+rp(Math.max(0,saldo))+' per '+fmtDate(tgl)+', ditarik '+rp(jml));
-    pend[a.id+'|'+tipe]=(pend[a.id+'|'+tipe]||0)+jml;
-    items.push({id,a,tgl,tipe,jml,ket:g(r,'ket')||('Penarikan '+TIPE[tipe])});tot[tipe]+=jml;tot.n++;
+    const dd=tgl?new Date(tgl+'T00:00:00'):null;
+    if(!dd||dd.getMonth()+1!==+tgl.slice(5,7)||dd.getDate()!==+tgl.slice(8,10))return bad('tanggal kosong atau tidak valid.');
+    if(!tgl.startsWith(Y+'-'))return bad('tanggal harus di tahun '+Y+'.');
+    if(terkunci(tgl))return bad('bulan itu sudah ditutup buku.');
+    const jenis=g(r,'jenis'),jr=jenis.toLowerCase().replace(/[^a-z]/g,'').replace(/^(simpanan|tarik|pinjaman(?=sebrakan))/,'');
+    const tr=g(r,'tenor');
+    let kind,tipe;
+    const kat=KAT_B.find(k=>norm(k)===norm(jenis))||(jr==='biaya'?'Biaya Lainnya':null);
+    if(filePj){
+      if(/awal|lama/i.test(g(r,'status')))return bad('pinjaman saldo awal bukan pengeluaran; pakai Upload pinjaman.');
+      kind=parseInt(tr,10)===1?'sebrakan':'pinjaman';
+    }else if(['lebaran','sukarela','wajib','pokok'].includes(jr)){kind='tarik';tipe=jr;}
+    else if(jr==='sebrakan'||jr==='pinjaman')kind=jr;
+    else if(kat)kind='biaya';
+    else return bad('Jenis Pengeluaran “'+jenis+'” tidak dikenali.');
+    let a=null;
+    if(kind!=='biaya'){
+      if(no)a=S.anggota.find(x=>String(x.no||'').toLowerCase()===no.toLowerCase());
+      if(!a&&nm)a=S.anggota.find(x=>norm(String(x.nama))===norm(nm));
+      if(!a)return bad('anggota tidak ditemukan (cek nomor atau nama).');
+    }
+    let col,data,key,info;
+    if(kind==='tarik'){
+      col='simpanan';key='pgup-'+a.id+'-'+tgl.replace(/-/g,'')+'-'+tipe+'-'+jml;
+      data={anggotaId:a.id,tipe,jenis:'tarik',jumlah:jml,tgl,ket:g(r,'ket')||('Penarikan '+TIPE[tipe])};
+    }else if(kind==='biaya'){
+      col='usaha';key='pgup-biaya-'+tgl.replace(/-/g,'')+'-'+kat.replace(/[^A-Za-z]/g,'')+'-'+jml;
+      data={jenis:'biaya',kategori:kat,jumlah:jml,tgl,ket:g(r,'ket')};
+    }else{
+      if(a.aktif===false)return bad('anggota berstatus tidak aktif.');
+      const sb=kind==='sebrakan',tenor=sb?1:(tr===''?10:parseInt(tr,10));
+      if(sb&&tr!==''&&parseInt(tr,10)!==1)return bad('sebrakan harus 1 bulan.');
+      if(!sb&&!(tenor>=2&&tenor<=60))return bad('lama angsuran pinjaman harus 2 sampai 60 bulan (1 bulan = Sebrakan).');
+      const br=g(r,'bunga'),bunga=br===''?(sb?0.8:+S.cfg.bunga):parseFloat(br.replace('%','').replace(',','.'));
+      if(!(bunga>=0&&bunga<=100))return bad('bunga “'+br+'” tidak valid.');
+      const mr=g(r,'metode').toLowerCase(),metode=/^(tetap|flat)/.test(mr)?'flat':/^(menurun|efektif)/.test(mr)?'menurun':sb?'flat':S.cfg.metode;
+      col='pinjaman';key='pjup-'+a.id+'-'+tgl.replace(/-/g,'')+'-'+jml;
+      data={anggotaId:a.id,tgl,pokok:jml,jumlah:jml,tenor,bunga,metode,awal:false};
+    }
+    info=(a?a.nama:kat)+' · '+fmtDate(tgl)+' · '+rp(jml);
+    const sidik=col==='usaha'?key+'|'+norm(data.ket):key;
+    if(seen.has(sidik))return bad('data dobel di dalam file.');
+    seen.add(sidik);
+    const mirip=p=>col==='simpanan'?p.anggotaId===a.id&&p.tipe===tipe&&p.jenis==='tarik'&&!p.awal&&p.tgl===tgl&&p.jumlah===jml
+      :col==='usaha'?p.jenis==='biaya'&&p.kategori===kat&&p.tgl===tgl&&+p.jumlah===jml&&norm(String(p.ket||''))===norm(data.ket)
+      :p.anggotaId===a.id&&p.tgl===tgl&&+p.pokok===jml;
+    const o=cocok(S[col],used,mirip);
+    if(o){
+      if(col==='pinjaman'&&!(+o.tenor===data.tenor&&+o.bunga===data.bunga&&o.metode===data.metode&&!o.awal))dup.push(info+' (tenor/bunga berbeda)');
+      else if(o.setoranId)dup.push(info);
+      else same.push(Object.assign(timpaItem(col,o,data),{jml}));
+      return;
+    }
+    let k2=1;while(have[col].has(key+'-'+k2))k2++;
+    const id=key+'-'+k2;have[col].add(id);
+    if(kind==='tarik'){
+      const k=a.id+'|'+tipe,saldo=((E.balances(tgl).per[a.id]||{})[tipe]||0)-(pend[k]||0);
+      if(saldo<jml)warn.push(info+': saldo '+TIPE[tipe]+' hanya '+rp(Math.max(0,saldo)));
+      pend[k]=(pend[k]||0)+jml;
+    }
+    items.push({id,col,data,jml});tot[kind]+=jml;
   });
-  return {items,errs,dup,warn,tot,skip,kosong};
+  return {items,same,errs,dup,warn,tot,kosong};
 }
 function pgPreview(res,fname){
-  const e=res.errs,n=res.items.length,t=res.tot;
-  const ls=a=>a.slice(0,12).map(x=>'<li>'+esc(x)+'</li>').join('')+(a.length>12?'<li>…dan '+(a.length-12)+' lainnya</li>':'');
+  const n=res.items.length,sum=res.items.reduce((q,x)=>q+x.jml,0),kas=engine(S).kas(todayISO());
+  const ls=(judul,a)=>a.length?'<p class="sm" style="margin-top:8px"><b>'+judul+' ('+a.length+')</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:120px;overflow:auto">'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
   openModal('<h3>Pratinjau upload pengeluaran</h3><p class="mut sm">'+esc(fname)+' · tahun '+S.cfg.tahun+'</p>'+
-   ['lebaran','sukarela','wajib','pokok'].filter(k=>t[k]>0).map(k=>'<div class="led"><span>Tarik '+TIPE[k]+'</span><b>'+rp(t[k])+'</b></div>').join('')+
-   '<div class="led tot"><span>Total ('+n+' penarikan)</span><b>'+rp(t.lebaran+t.sukarela+t.wajib+t.pokok)+'</b></div>'+
-   (res.warn.length?'<p class="sm" style="margin-top:8px"><b>Perhatian: saldo simpanan belum cukup ('+res.warn.length+').</b> Biasanya karena setoran simpanan bulan sebelumnya belum dicatat. Penarikan tetap bisa disimpan.</p><ul class="sm" style="margin:4px 0 0 18px;max-height:110px;overflow:auto">'+ls(res.warn)+'</ul>':'')+
-   (res.dup.length?'<p class="sm" style="margin-top:8px"><b>Dilewati karena sudah tercatat ('+res.dup.length+'):</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:110px;overflow:auto">'+ls(res.dup)+'</ul>':'')+
-   (e.length?'<p class="sm" style="margin-top:8px"><b>Perlu diperbaiki di file ('+e.length+'), baris ini tidak disimpan:</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:150px;overflow:auto">'+ls(e)+'</ul>':'')+
-   '<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(n?'<button class="btn primary" data-act="pggo">Simpan '+n+' penarikan</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
-  S.pgUp={items:res.items};
+   Object.keys(PG_LBL).filter(k=>res.tot[k]>0).map(k=>'<div class="led"><span>'+PG_LBL[k]+'</span><b>'+rp(res.tot[k])+'</b></div>').join('')+
+   '<div class="led tot"><span>Total ('+n+' transaksi)</span><b>'+rp(sum)+'</b></div>'+
+   (sum>kas?'<p class="sm"><b>Perhatian:</b> total melebihi kas saat ini ('+rp(kas)+'). Pastikan semua pemasukan sudah dicatat.</p>':'')+
+   ls('Saldo simpanan belum cukup',res.warn)+ls('Dilewati karena sudah tercatat',res.dup)+ls('Perlu diperbaiki, tidak disimpan',res.errs)+
+   timpaBox(res.same.length)+'<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(n||res.same.length?'<button class="btn primary" data-act="pggo">Simpan</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
+  S.pgUp={items:res.items,same:res.same};
 }
 async function pgRun(){
-  const u=S.pgUp;if(!u||!u.items.length||!myJab()||S.busy)return;
+  const u=S.pgUp;if(!u||!myJab()||S.busy)return;
+  const ulang=mauTimpa()?u.same:[];
+  if(!u.items.length&&!ulang.length){toast('Tidak ada data yang disimpan. Centang “Timpa” untuk memperbarui.','bad');return;}
   S.pgUp=null;S.busy=true;
   openModal('<h3>Menyimpan…</h3><p class="mut">Mohon tunggu.</p>');
   let sum=0;
   try{
-    const r=await pool(u.items,async x=>{
-      const okk=await put('simpanan',x.id,{anggotaId:x.a.id,tipe:x.tipe,jenis:'tarik',jumlah:x.jml,tgl:x.tgl,ket:x.ket});
-      if(!okk)throw new Error('gagal');sum+=x.jml;
-    },4);
+    const r=await pool(u.items.concat(ulang),async x=>{if(!await put(x.col,x.id,x.data))throw new Error('gagal');sum+=x.jml;},4);
     closeModal();
-    toast(r.ok+' penarikan tersimpan ('+rp(sum)+')'+(r.bad?', '+r.bad+' gagal. Unggah ulang file yang sama, yang sudah tersimpan akan dilewati.':''),r.bad?'bad':'');
+    toast(r.ok+' transaksi tersimpan ('+rp(sum)+')'+(r.bad?', '+r.bad+' gagal. Unggah ulang file yang sama.':''),r.bad?'bad':'');
   }catch(e){closeModal();fail(e);}finally{S.busy=false;renderNow();}
 }
 async function pgFile(file){
@@ -1482,7 +1538,11 @@ function uploadPinjamanCard(){
   return '<section class="card" id="pjupcard"><div><h3>Upload pinjaman</h3><p class="mut sm">Catat banyak pinjaman sekaligus dari file CSV: pinjaman baru bulan apa pun di tahun '+S.cfg.tahun+' dan pinjaman saldo awal (sisa dari tahun lalu).</p></div>'+
    '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="pjtemplate">'+ic('down',20)+'Unduh template</button><button type="button" class="btn primary" data-act="pjupload">'+ic('up',20)+'Unggah file</button></div>'+
    '<input type="file" id="pjfile" accept=".csv,.txt,text/csv" hidden>'+
-   '<p class="xs mut">Kolom: Nomor Anggota, Nama Anggota, Jumlah Pinjaman, Tanggal Cair (2026-01-31 atau 31/01/2026), Lama Angsuran (bulan), Bunga per Bulan (%), Cara Hitung Bunga (Tetap atau Menurun), Jenis (Baru atau Saldo Awal). Untuk Saldo Awal, isi sisa pokok dan sisa bulan angsuran, tanggalnya 1 Januari '+S.cfg.tahun+'. Kolom yang kosong memakai isian bawaan pengaturan. Pinjaman yang sudah tercatat dilewati; mengunggah ulang file yang sama aman.</p></section>';
+   '<p class="xs mut">Kolom: Nomor Anggota, Nama Anggota, Jumlah Pinjaman, Tanggal Cair (2026-01-31 atau 31/01/2026), Lama Angsuran (bulan), Bunga per Bulan (%), Cara Hitung Bunga (Tetap atau Menurun), Jenis (Baru atau Saldo Awal). Untuk Saldo Awal, isi sisa pokok dan sisa bulan angsuran, tanggalnya 1 Januari '+S.cfg.tahun+'. Kolom yang kosong memakai isian bawaan pengaturan. Data ganda ditolak; yang sama persis bisa dipilih untuk ditimpa.</p>'+
+   '<h3>Pinjaman sebrakan</h3>'+
+   '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="sbtemplate">'+ic('down',20)+'Template sebrakan</button><button type="button" class="btn primary" data-act="sbupload">'+ic('up',20)+'Unggah sebrakan</button></div>'+
+   '<input type="file" id="sbfile" accept=".csv,.txt,text/csv" hidden>'+
+   '<p class="xs mut">Kolom: Nomor Anggota, Nama Anggota, Jumlah Pinjaman, Tanggal Cair, Bunga per Bulan (%). Lama angsuran selalu 1 bulan; bunga kosong = 0,8%.</p></section>';
 }
 function pjTemplate(){
   const Y=S.cfg.tahun,bg=String(S.cfg.bunga).replace('.',','),mt=S.cfg.metode==='flat'?'Tetap':'Menurun';
@@ -1497,14 +1557,14 @@ function pjDate(v){
   m=t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/);if(m)return m[3]+'-'+pad(+m[2])+'-'+pad(+m[1]);
   return null;
 }
-function buildPinjaman(rows){
+function buildPinjaman(rows,sb){
   if(rows.length<2)return {err:'File kosong atau hanya berisi judul kolom.'};
   const head=rows[0].map(normH),col=k=>head.indexOf(k);
   const ix={no:col('nomoranggota'),nama:col('namaanggota'),jml:col('jumlahpinjaman'),tgl:col('tanggalcair'),tenor:col('lamaangsuran'),bunga:col('bungaperbulan'),metode:col('carahitungbunga'),jenis:col('jenis')};
   if(ix.no<0&&ix.nama<0)return {err:'Judul kolom tidak dikenali. Pakai template dari tombol “Unduh template”.'};
   if(ix.jml<0||ix.tgl<0)return {err:'Kolom Jumlah Pinjaman dan Tanggal Cair wajib ada. Pakai template dari tombol “Unduh template”.'};
   const Y=S.cfg.tahun,g=(r,k)=>ix[k]>=0?String(r[ix[k]]==null?'':r[ix[k]]).trim():'';
-  const items=[],errs=[],dup=[],seen={};let skip=0,kosong=0,lewatKas=0;
+  const items=[],same=[],used=new Set(),seen=new Set(),errs=[],dup=[];let skip=0,kosong=0;
   const have=new Set(S.pinjaman.map(p=>p.id));
   rows.slice(1).forEach((r,i)=>{
     const line=i+2,nm0=g(r,'nama'),no=g(r,'no');
@@ -1528,18 +1588,27 @@ function buildPinjaman(rows){
     if(!tgl.startsWith(Y+'-')){errs.push(label+': tanggal harus di tahun '+Y+'.');return;}
     if(awal&&tgl!==Y+'-01-01'){errs.push(label+': pinjaman saldo awal harus bertanggal 1 Januari '+Y+'.');return;}
     if(terkunci(tgl)){errs.push(label+': bulan itu sudah ditutup buku.');return;}
-    const tr=g(r,'tenor'),tenor=tr===''?10:parseInt(tr.replace(/\D/g,''),10);
+    const tr=g(r,'tenor'),tenor=tr===''?(sb?1:10):parseInt(tr.replace(/\D/g,''),10);
     if(!(tenor>=1&&tenor<=60)){errs.push(label+': lama angsuran harus 1 sampai 60 bulan.');return;}
-    const br=g(r,'bunga'),bunga=br===''?+S.cfg.bunga:parseFloat(br.replace('%','').replace(',','.'));
+    const br=g(r,'bunga'),bunga=br===''?(sb?0.8:+S.cfg.bunga):parseFloat(br.replace('%','').replace(',','.'));
     if(!(bunga>=0&&bunga<=100)){errs.push(label+': bunga “'+br+'” tidak valid.');return;}
-    const mr=g(r,'metode').toLowerCase(),metode=mr===''?S.cfg.metode:/^(tetap|flat)/.test(mr)?'flat':/^(menurun|efektif)/.test(mr)?'menurun':null;
+    const mr=g(r,'metode').toLowerCase(),metode=mr===''?(sb?'flat':S.cfg.metode):/^(tetap|flat)/.test(mr)?'flat':/^(menurun|efektif)/.test(mr)?'menurun':null;
     if(!metode){errs.push(label+': Cara Hitung Bunga harus Tetap atau Menurun.');return;}
-    const key='pjup-'+a.id+'-'+tgl.replace(/-/g,'')+'-'+jml,n=(seen[key]=(seen[key]||0)+1),id=key+'-'+n;
-    if(have.has(id)){dup.push(a.nama+' · '+fmtDate(tgl)+' · '+rp(jml));return;}
-    items.push({id,a,nama:a.nama,jml,tgl,tenor,bunga,metode,awal});
+    if(sb&&(awal||tenor!==1)){errs.push(label+': sebrakan harus pinjaman baru dengan lama 1 bulan.');return;}
+    const key='pjup-'+a.id+'-'+tgl.replace(/-/g,'')+'-'+jml,info=a.nama+' · '+fmtDate(tgl)+' · '+rp(jml);
+    if(seen.has(key)){errs.push(label+': data dobel di dalam file.');return;}
+    seen.add(key);
+    const o=cocok(S.pinjaman,used,p=>p.anggotaId===a.id&&p.tgl===tgl&&+p.pokok===jml);
+    if(o){
+      if(+o.tenor===tenor&&+o.bunga===bunga&&o.metode===metode&&!!o.awal===awal)same.push(Object.assign(timpaItem('pinjaman',o,{}),{jml}));
+      else dup.push(info+' (tenor/bunga berbeda)');
+      return;
+    }
+    let k2=1;while(have.has(key+'-'+k2))k2++;
+    items.push({id:key+'-'+k2,a,nama:a.nama,jml,tgl,tenor,bunga,metode,awal});
   });
   const tot={baru:0,awal:0,nb:0,na:0};items.forEach(x=>{if(x.awal){tot.awal+=x.jml;tot.na++;}else{tot.baru+=x.jml;tot.nb++;}});
-  return {items,errs,dup,tot,skip,kosong};
+  return {items,same,errs,dup,tot,skip,kosong};
 }
 function pjPreview(res,fname){
   const e=res.errs,n=res.items.length;
@@ -1553,34 +1622,119 @@ function pjPreview(res,fname){
    (res.dup.length?'<p class="sm" style="margin-top:8px"><b>Dilewati karena sudah tercatat ('+res.dup.length+'):</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:110px;overflow:auto">'+ls(res.dup)+'</ul>':'')+
    (e.length?'<p class="sm" style="margin-top:8px"><b>Perlu diperbaiki di file ('+e.length+'), baris ini tidak disimpan:</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:150px;overflow:auto">'+ls(e)+'</ul>':'')+
    (res.kosong?'<p class="xs mut" style="margin-top:6px">'+res.kosong+' baris tanpa jumlah diabaikan.</p>':'')+
-   '<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(n?'<button class="btn primary" data-act="pjgo">Simpan '+n+' pinjaman</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
-  S.pjUp={items:res.items};
+   timpaBox(res.same.length)+'<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(n||res.same.length?'<button class="btn primary" data-act="pjgo">Simpan</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
+  S.pjUp={items:res.items,same:res.same};
 }
 async function pjRun(){
-  const u=S.pjUp;if(!u||!u.items.length||!myJab()||S.busy)return;
+  const u=S.pjUp;if(!u||!myJab()||S.busy)return;
+  const ulang=mauTimpa()?u.same:[];
+  if(!u.items.length&&!ulang.length){toast('Tidak ada data yang disimpan. Centang “Timpa” untuk memperbarui.','bad');return;}
   S.pjUp=null;S.busy=true;
   openModal('<h3>Menyimpan…</h3><p class="mut">Mohon tunggu.</p>');
   let sum=0;
   try{
-    const r=await pool(u.items,async x=>{
-      const okk=await put('pinjaman',x.id,{anggotaId:x.a.id,tgl:x.tgl,pokok:x.jml,jumlah:x.jml,tenor:x.tenor,bunga:x.bunga,metode:x.metode,awal:x.awal});
+    const r=await pool(u.items.concat(ulang),async x=>{
+      const okk=await put('pinjaman',x.id,x.data||{anggotaId:x.a.id,tgl:x.tgl,pokok:x.jml,jumlah:x.jml,tenor:x.tenor,bunga:x.bunga,metode:x.metode,awal:x.awal});
       if(!okk)throw new Error('gagal');sum+=x.jml;
     },4);
     closeModal();
     toast(r.ok+' pinjaman tersimpan ('+rp(sum)+')'+(r.bad?', '+r.bad+' gagal. Unggah ulang file yang sama, yang sudah tersimpan akan dilewati.':''),r.bad?'bad':'');
   }catch(e){closeModal();fail(e);}finally{S.busy=false;renderNow();}
 }
-async function pjFile(file){
+async function pjFile(file,sb){
   if(!file)return;
   if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
   if(/\.xlsx?$/i.test(file.name))return toast('Simpan dulu sebagai CSV (Save As > CSV) lalu unggah lagi.','bad');
   if(file.size>2*1024*1024)return toast('File terlalu besar (maksimal 2 MB).','bad');
   let text;try{text=await file.text();}catch(e){return toast('File tidak bisa dibaca.','bad');}
-  const res=buildPinjaman(parseCSV(text));
+  const res=buildPinjaman(parseCSV(text),sb);
   if(res.err)return toast(res.err,'bad');
   pjPreview(res,file.name);
 }
 
+function sbTemplate(){
+  saveFile('Template-Pinjaman-Sebrakan.csv','\ufeff'+[PJ_HEAD.filter((h,i)=>[0,1,2,3,5].includes(i)),['A-001','(contoh) Budi Santoso',5000000,S.cfg.tahun+'-01-31','0,8']].map(r=>r.map(csvQ).join(';')).join('\r\n'));
+}
+const SBA_HEAD=['Nomor Anggota','Nama Anggota','Tanggal Cair','Tanggal Bayar','Jenis','Pokok','Bunga','Keterangan'];
+function sbaTemplate(){
+  const rows=[SBA_HEAD];
+  engine(S).loans('9999-12-31').filter(l=>isSebrakan(l)&&l.sisa>0).sort((a,b)=>a.tgl.localeCompare(b.tgl)).forEach(l=>{
+    const a=S.anggota.find(x=>x.id===l.anggotaId)||{};
+    rows.push([a.no||'',a.nama||'',l.tgl,'','Pelunasan',l.sisa,loanSug(l).bunga,'']);
+  });
+  if(rows.length===1)return toast('Tidak ada sebrakan yang belum lunas.','bad');
+  saveFile('Template-Pelunasan-Sebrakan.csv','\ufeff'+rows.map(r=>r.map(csvQ).join(';')).join('\r\n'));
+}
+function buildSba(rows){
+  if(rows.length<2)return {err:'File kosong atau hanya berisi judul kolom.'};
+  const head=rows[0].map(normH),ix=SBA_HEAD.map(h=>head.indexOf(normH(h)));
+  if(ix[3]<0||ix[5]<0||(ix[0]<0&&ix[1]<0))return {err:'Judul kolom tidak dikenali. Pakai “Template sebrakan”.'};
+  const norm=v=>String(v).toLowerCase().replace(/\s+/g,' ').trim(),Y=S.cfg.tahun;
+  const loans=engine(S).loans('9999-12-31').filter(isSebrakan).sort((a,b)=>a.tgl.localeCompare(b.tgl));
+  const have=new Set(S.angsuran.map(x=>x.id)),left={},items=[],errs=[],dup=[],same=[],used=new Set();let kosong=0;
+  rows.slice(1).forEach((r,i)=>{
+    const [no,nm,cair,bayar,jenis,pk,bg,ket]=ix.map(k=>k<0?'':String(r[k]==null?'':r[k]).trim());
+    if(/^\(contoh\)/i.test(nm))return;
+    if(!bayar){kosong++;return;}
+    const label='Baris '+(i+2)+(nm?' ('+nm+')':''),bad=t=>{errs.push(label+': '+t);};
+    const tgl=pjDate(bayar),dd=tgl?new Date(tgl+'T00:00:00'):null;
+    if(!dd||dd.getMonth()+1!==+tgl.slice(5,7)||dd.getDate()!==+tgl.slice(8,10))return bad('Tanggal Bayar tidak valid.');
+    if(!tgl.startsWith(Y+'-'))return bad('Tanggal Bayar harus di tahun '+Y+'.');
+    if(terkunci(tgl))return bad('bulan itu sudah ditutup buku.');
+    const a=(no&&S.anggota.find(x=>norm(x.no||'')===norm(no)))||(nm&&S.anggota.find(x=>norm(x.nama)===norm(nm)));
+    if(!a)return bad('anggota tidak ditemukan.');
+    let ls=loans.filter(l=>l.anggotaId===a.id);
+    if(cair)ls=ls.filter(l=>l.tgl===pjDate(cair));
+    if(!ls.length)return bad('sebrakan tidak ditemukan. Cek Tanggal Cair, atau catat pinjamannya dulu.');
+    const sisaOf=l=>left[l.id]===undefined?l.sisa:left[l.id],idOf=l=>'sbang-'+l.id+'-'+tgl.replace(/-/g,'');
+    const pkc=pk===''?null:amtOf(pk),o=cocok(S.angsuran,used,p=>ls.some(l=>l.id===p.pinjamanId)&&p.tgl===tgl&&!p.setoranId&&(pkc===null||+p.pokok===pkc)&&(bg===''||+p.bunga===amtOf(bg)));
+    if(o){same.push(timpaItem('angsuran',o,{}));return;}
+    if(ls.some(l=>have.has(idOf(l)))||S.angsuran.some(p=>p.tgl===tgl&&ls.some(l=>l.id===p.pinjamanId))){dup.push(a.nama+' · '+fmtDate(tgl));return;}
+    const open=ls.filter(l=>sisaOf(l)>0);
+    if(!open.length){dup.push(a.nama+' · sudah lunas');return;}
+    if(!cair&&open.length>1)return bad('ada lebih dari satu sebrakan, isi Tanggal Cair.');
+    const l=open[0],sisa=sisaOf(l),lunas=!/^angsur/i.test(jenis);
+    if(tgl<l.tgl)return bad('Tanggal Bayar lebih awal dari Tanggal Cair.');
+    const pokok=pk===''?(lunas?sisa:0):amtOf(pk),bunga=bg===''?loanSug(Object.assign({},l,{sisa})).bunga:amtOf(bg);
+    if(Number.isNaN(pokok)||Number.isNaN(bunga)||pokok+bunga<=0)return bad('isi Pokok atau Bunga dengan benar.');
+    if(pokok>sisa)return bad('Pokok melebihi sisa '+rp(sisa)+'.');
+    if(lunas&&pokok<sisa)return bad('Pelunasan harus sebesar sisa '+rp(sisa)+'. Untuk bayar sebagian, isi Jenis: Angsuran.');
+    left[l.id]=sisa-pokok;
+    items.push({id:idOf(l),nama:a.nama,lunas:pokok===sisa,data:{pinjamanId:l.id,anggotaId:a.id,tgl,pokok,bunga,ket:ket||((pokok===sisa?'Pelunasan':'Angsuran')+' sebrakan')}});
+  });
+  return {items,same,errs,dup,kosong};
+}
+function sbaPreview(res,fname){
+  const n=res.items.length,sum=k=>res.items.reduce((q,x)=>q+x.data[k],0);
+  const ls=(judul,a)=>a.length?'<p class="sm" style="margin-top:8px"><b>'+judul+' ('+a.length+')</b></p><ul class="sm" style="margin:4px 0 0 18px;max-height:130px;overflow:auto">'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
+  openModal('<h3>Pratinjau pelunasan sebrakan</h3><p class="mut sm">'+esc(fname)+'</p>'+
+   '<div class="led"><span>Pokok</span><b>'+rp(sum('pokok'))+'</b></div><div class="led"><span>Bunga</span><b>'+rp(sum('bunga'))+'</b></div>'+
+   '<div class="led tot"><span>Total ('+n+' pembayaran, '+res.items.filter(x=>x.lunas).length+' lunas)</span><b>'+rp(sum('pokok')+sum('bunga'))+'</b></div>'+
+   ls('Dilewati karena sudah tercatat',res.dup)+ls('Perlu diperbaiki, tidak disimpan',res.errs)+
+   (res.kosong?'<p class="xs mut">'+res.kosong+' baris tanpa Tanggal Bayar diabaikan.</p>':'')+
+   timpaBox(res.same.length)+'<div class="row2"><button class="btn" data-act="mclose">Batal</button>'+(n||res.same.length?'<button class="btn primary" data-act="sbago">Simpan</button>':'<button class="btn primary" data-act="mclose">Tutup</button>')+'</div>');
+  S.sbaUp={items:res.items,same:res.same};
+}
+async function sbaRun(){
+  const u=S.sbaUp;if(!u||!myJab()||S.busy)return;
+  const list=u.items.concat(mauTimpa()?u.same:[]);
+  if(!list.length){toast('Tidak ada data yang disimpan. Centang “Timpa” untuk memperbarui.','bad');return;}
+  S.sbaUp=null;S.busy=true;openModal('<h3>Menyimpan…</h3><p class="mut">Mohon tunggu.</p>');
+  try{
+    const r=await pool(list,async x=>{if(!await put('angsuran',x.id,x.data))throw new Error('gagal');},4);
+    closeModal();toast(r.ok+' pembayaran sebrakan tersimpan'+(r.bad?', '+r.bad+' gagal. Unggah ulang file yang sama.':''),r.bad?'bad':'');
+  }catch(e){closeModal();fail(e);}finally{S.busy=false;renderNow();}
+}
+async function sbaFile(file){
+  if(!file)return;
+  if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
+  if(/\.xlsx?$/i.test(file.name))return toast('Simpan dulu sebagai CSV lalu unggah lagi.','bad');
+  if(file.size>2*1024*1024)return toast('File terlalu besar (maksimal 2 MB).','bad');
+  let text;try{text=await file.text();}catch(e){return toast('File tidak bisa dibaca.','bad');}
+  const res=buildSba(parseCSV(text));
+  if(res.err)return toast(res.err,'bad');
+  sbaPreview(res,file.name);
+}
 async function stFile(file){
   if(!file)return;
   if(/\.xlsx?$/i.test(file.name))return toast('Simpan dulu sebagai CSV (Save As > CSV) lalu unggah lagi.','bad');
@@ -1954,13 +2108,41 @@ async function saFile(file){
    SALDO             = JUMLAH DEBET - JUMLAH KREDIT (ditulis di sisi kredit)
    JUMLAH PENUTUPAN  = debet: JUMLAH DEBET; kredit: JUMLAH KREDIT + SALDO (hasilnya sama, kas seimbang)
    SALDO menjadi "Saldo bulan lalu" bulan berikutnya. */
+const isSebrakan=p=>!p.awal&&+p.tenor===1;
+const PG_KAT=['Penarikan Simpanan Lebaran','Penarikan Simpanan Sukarela','Penarikan Simpanan Pokok & Wajib','Pencairan Pinjaman','Pinjaman Sebrakan','Biaya Operasional'];
+function pgList(){
+  const nm=id=>(S.anggota.find(a=>a.id===id)||{}).nama||'-',out=[];
+  S.simpanan.forEach(x=>{if(x.jenis==='tarik'&&!x.awal)out.push({tgl:x.tgl,k:x.tipe==='lebaran'?0:x.tipe==='sukarela'?1:2,nama:nm(x.anggotaId),ket:x.ket||'',jml:+x.jumlah});});
+  S.pinjaman.forEach(p=>{if(!p.awal)out.push({tgl:p.tgl,k:isSebrakan(p)?4:3,nama:nm(p.anggotaId),ket:'Tenor '+p.tenor+' bulan',jml:+p.pokok});});
+  S.usaha.forEach(u=>{if(u.jenis!=='pendapatan')out.push({tgl:u.tgl,k:5,nama:'-',ket:u.kategori+(u.ket?' - '+u.ket:''),jml:+u.jumlah});});
+  return out.sort((a,b)=>a.tgl.localeCompare(b.tgl)||a.k-b.k||a.nama.localeCompare(b.nama));
+}
+function repKeluar(E,m,asOf){
+  const Y=S.cfg.tahun,all=pgList().filter(x=>x.tgl.startsWith(Y+'-'));
+  const bln=i=>all.filter(x=>+x.tgl.slice(5,7)===i&&(i!==m||x.tgl<=asOf));
+  const tot=a=>a.reduce((q,x)=>q+x.jml,0),det=bln(m);
+  const R={cols:[{h:'Bulan',t:'text'}].concat(PG_KAT.map(h=>({h,t:'rp'})),[{h:'Jumlah',t:'rp'}]),rows:MONTHS.map((n,i)=>{const d=bln(i+1);return [n].concat(PG_KAT.map((_,k)=>tot(d.filter(x=>x.k===k))),[tot(d)]);})};
+  const yr=MONTHS.flatMap((_,i)=>bln(i+1));
+  R.rows.push({r:['Jumlah '+Y].concat(PG_KAT.map((_,k)=>tot(yr.filter(x=>x.k===k))),[tot(yr)]),b:true});
+  const D={cols:[{h:'Tanggal',t:'text'},{h:'Jenis',t:'text'},{h:'Anggota',t:'text'},{h:'Keterangan',t:'text'},{h:'Jumlah',t:'rp'}],rows:det.map(x=>[fmtDate(x.tgl),PG_KAT[x.k],x.nama,x.ket,x.jml])};
+  D.rows.push({r:['Jumlah','',det.length+' transaksi','',tot(det)],b:true});
+  S.lastCSV={name:'Pengeluaran-Bulanan-'+Y,T:R};S.pgDet={name:'Rincian-Pengeluaran-'+MON[m-1]+'-'+Y,T:D};
+  return '<section class="card"><h3>Pengeluaran '+MONTHS[m-1]+' '+Y+'</h3>'+laporanHead(m)+
+    PG_KAT.map((n,k)=>'<div class="led"><span>'+n+'</span><b>'+rp(tot(det.filter(x=>x.k===k)))+'</b></div>').join('')+
+    '<div class="led tot"><span>Total pengeluaran kas</span><b>'+rp(tot(det))+'</b></div>'+
+    '<p class="xs mut">Pengeluaran kas termasuk pencairan pinjaman dan sebrakan. Keduanya piutang, bukan biaya di Laba Rugi.</p></section>'+
+    '<section class="card"><h3>Rincian '+MONTHS[m-1]+'</h3>'+(det.length?tbl(D)+'<button class="btn" data-act="pgdet">'+ic('down',20)+'Unduh rincian (CSV)</button>':'<p class="mut sm">Belum ada pengeluaran di bulan ini.</p>')+'</section>'+
+    '<section class="card"><h3>Rekap per bulan '+Y+'</h3>'+tbl(R)+'</section>';
+}
 function kasUmum(E,m,asOf){
   const st=E.mStart(m),inM=t=>t>=st&&t<=asOf;
   const sum=(a,f)=>a.reduce((q,x)=>q+f(x),0);
   const sim=S.simpanan.filter(x=>!x.awal&&inM(x.tgl));
   const setor=k=>sum(sim.filter(x=>x.jenis!=='tarik'&&x.tipe===k),x=>x.jumlah);
   const tarik=ks=>sum(sim.filter(x=>x.jenis==='tarik'&&ks.includes(x.tipe)),x=>x.jumlah);
-  const ang=sum(S.angsuran.filter(x=>inM(x.tgl)),x=>x.pokok+x.bunga);
+  const sbIds=new Set(S.pinjaman.filter(isSebrakan).map(p=>p.id));
+  const angR=sb=>sum(S.angsuran.filter(x=>inM(x.tgl)&&sbIds.has(x.pinjamanId)===sb),x=>x.pokok+x.bunga);
+  const ang=angR(false);
   const us=S.usaha.filter(x=>inM(x.tgl));
   const pend=x=>us.filter(u=>u.jenis==='pendapatan'&&x(u.kategori));
   const jasa=sum(pend(k=>k==='Jasa/Bunga Bank'),x=>x.jumlah);
@@ -1975,7 +2157,7 @@ function kasUmum(E,m,asOf){
     ['Simpanan Lebaran',setor('lebaran')],
     ['Simpanan Sukarela',setor('sukarela')],
     ['Angsuran Pinjaman 1, 2, 3 (pokok + jasa)',ang],
-    ['Sebrakan',0],
+    ['Sebrakan',angR(true)],
     ['Jasa (bunga bank)',jasa],
     ['Tutupan (administrasi pinjaman)',tutup],
     ['Pendapatan lain (denda dan lainnya)',lain]
@@ -1983,8 +2165,8 @@ function kasUmum(E,m,asOf){
   if(modal)deb.push(['Modal awal',modal]);
   // pinjaman baru dibagi ke baris 1, 2, 3 menurut urutan pinjaman aktif milik anggota yang sama
   const L=E.loans(asOf),slot=[0,0,0];
-  S.pinjaman.filter(x=>!x.awal&&inM(x.tgl)).forEach(p=>{
-    const n=L.filter(q=>q.anggotaId===p.anggotaId&&q.id!==p.id&&q.sisa>0&&(q.tgl<p.tgl||(q.tgl===p.tgl&&String(q.id)<String(p.id)))).length;
+  S.pinjaman.filter(x=>!x.awal&&!isSebrakan(x)&&inM(x.tgl)).forEach(p=>{
+    const n=L.filter(q=>q.anggotaId===p.anggotaId&&q.id!==p.id&&!isSebrakan(q)&&q.sisa>0&&(q.tgl<p.tgl||(q.tgl===p.tgl&&String(q.id)<String(p.id)))).length;
     slot[Math.min(2,n)]+=p.pokok;
   });
   const kre=[
@@ -1992,7 +2174,7 @@ function kasUmum(E,m,asOf){
     ['Pengambilan simp. Lebaran',tarik(['lebaran'])],
     ['Pengambilan simpanan sukarela',tarik(['sukarela'])],
     ['Pengambilan simpanan pokok, wajib',tarik(['pokok','wajib'])],
-    ['Sebrakan',0]
+    ['Sebrakan',sum(S.pinjaman.filter(x=>isSebrakan(x)&&inM(x.tgl)),x=>x.pokok)]
   ];
   const bi={};us.filter(u=>u.jenis!=='pendapatan').forEach(u=>{bi[u.kategori]=(bi[u.kategori]||0)+u.jumlah;});
   const ks=Object.keys(bi);
@@ -2025,7 +2207,7 @@ function repKas(E,m,asOf){
     '<li><b>SALDO</b> = JUMLAH debet − JUMLAH kredit. Angkanya ditulis di sisi kredit supaya kedua sisi seimbang.</li>'+
     '<li><b>JUMLAH PENUTUPAN</b>: debet = JUMLAH debet; kredit = JUMLAH kredit + SALDO. Kedua angka harus sama.</li>'+
     '<li>SALDO bulan ini menjadi <b>Saldo bulan lalu</b> bulan berikutnya, dan harus sama dengan Kas di Neraca.</li></ol>'+
-    '<p class="xs mut">Pinjaman baru dibagi ke baris 1, 2, 3 menurut urutan pinjaman aktif milik anggota yang sama. Baris Sebrakan belum punya pencatatan di aplikasi, jadi tampil kosong.</p></details>';
+    '<p class="xs mut">Pinjaman baru dibagi ke baris 1, 2, 3 menurut urutan pinjaman aktif milik anggota yang sama. Baris Sebrakan memuat pinjaman dengan lama angsuran 1 bulan (debet: pelunasannya, kredit: pencairannya).</p></details>';
   return '<section class="card"><h3>Buku Kas Umum</h3>'+laporanHead(m)+
     '<div class="tw"><table class="kasu"><thead><tr><th colspan="3" class="c">DEBET</th><th colspan="3" class="c sep">KREDIT</th></tr>'+
     '<tr><th>No</th><th>Uraian</th><th class="n">Jumlah</th><th class="sep">No</th><th>Uraian</th><th class="n">Jumlah</th></tr></thead><tbody>'+body+'</tbody></table></div>'+
@@ -2143,8 +2325,102 @@ function signBlock(){
   const c=S.cfg;if(!c.ketua&&!c.bendahara&&!c.pengawas)return '';
   return '<div class="sign">'+(c.ketua?'<div>Ketua<b>'+esc(c.ketua)+'</b></div>':'')+(c.bendahara?'<div>Bendahara<b>'+esc(c.bendahara)+'</b></div>':'')+(c.pengawas?'<div>Pengawas<b>'+esc(c.pengawas)+'</b></div>':'')+'</div>';
 }
-const REPS=[['modal','Modal Anggota'],['neraca','Neraca'],['nbln','Neraca Bulanan'],['putaran','Putaran Modal dan Jasa'],['jasa','Perhitungan Jasa'],['kas','Kas Umum'],['lr','Laba Rugi'],['pinjaman','Pinjaman'],['shu','SHU'],['sehat','Kesehatan']];
-const ADMIN_ONLY=['kas','putaran'];
+/* ---------- Laporan Simpanan Anggota (format rekap tutup buku) ---------- */
+function rekapSimpanan(asOf){
+  const Y=S.cfg.tahun,st=Y+'-01-01';
+  const rows=S.anggota.slice().sort((a,b)=>String(a.no||'').localeCompare(String(b.no||''),'id',{numeric:true})).map(a=>{
+    const v=[0,0,0,0,0,0,0,0];/* lalu: pokok,wajib,lebaran,sukarela; tahun ini: wajib+pokok,lebaran,sukarela; diambil */
+    S.simpanan.forEach(t=>{
+      if(t.anggotaId!==a.id||t.tgl>asOf||t.tgl<st)return;
+      const j=+t.jumlah||0;
+      if(t.awal){const i=['pokok','wajib','lebaran','sukarela'].indexOf(t.tipe);if(i>=0)v[i]+=t.jenis==='tarik'?-j:j;}
+      else if(t.jenis==='tarik')v[7]+=j;
+      else v[t.tipe==='lebaran'?5:t.tipe==='sukarela'?6:4]+=j;
+    });
+    const lalu=v[0]+v[1]+v[2]+v[3];
+    return {a,v,lalu,total:lalu+v[4]+v[5]+v[6]-v[7]};
+  }).filter(r=>r.a.aktif!==false||r.v.some(x=>x));
+  /* urutan kolom: C,D,E,F,G,H,I,J,K,L */
+  return rows.map(r=>({nama:r.a.nama,n:r.v.slice(0,4).concat(r.lalu,r.v.slice(4),r.total)}));
+}
+function rekapTabel(asOf){
+  const Y=S.cfg.tahun,bl=+asOf.slice(5,7),L=rekapSimpanan(asOf),f=v=>v?Math.round(v).toLocaleString('id-ID'):'-';
+  const sel=(n,tag)=>n.map((v,k)=>'<'+tag+' class="n'+(k===9?' tb':'')+'">'+f(v)+'</'+tag+'>').join('');
+  const jml=[0,1,2,3,4,5,6,7,8,9].map(k=>L.reduce((q,r)=>q+r.n[k],0));
+  return '<table class="rk"><thead><tr><th rowspan="2">NO</th><th rowspan="2">NAMA</th><th colspan="4">SIMPANAN SAMPAI DENGAN 31 DESEMBER '+(Y-1)+'</th><th rowspan="2">JUMLAH SIMPANAN s.d. 31 Des '+String(Y-1).slice(2)+'</th><th colspan="3">SIMPANAN JANUARI'+(bl>1?' - '+MONTHS[bl-1].toUpperCase():'')+' '+Y+'</th><th rowspan="2">SIMPANAN SUDAH DIAMBIL</th><th rowspan="2">JUMLAH TOTAL SIMPANAN</th></tr><tr>'+
+    ['POKOK','WAJIB','LEBARAN','SUKARELA','WAJIB','LEBARAN','SUKA RELA'].map(x=>'<th>SIMPANAN '+x+'</th>').join('')+'</tr></thead><tbody>'+
+    L.map((r,i)=>'<tr><td class="c">'+(i+1)+'</td><td class="nama">'+esc(r.nama)+'</td>'+sel(r.n,'td')+'</tr>').join('')+
+    '<tr class="jml"><td colspan="2" class="c">JUMLAH</td>'+sel(jml,'td')+'</tr></tbody></table>';
+}
+const REKAP_CSS='table.rk{border-collapse:collapse;width:100%;border:2px solid currentColor}table.rk th,table.rk td{border:1px solid currentColor;padding:4px 6px;vertical-align:middle}table.rk th{text-align:center;font-weight:700;white-space:normal}table.rk .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}table.rk .c{text-align:center}table.rk .nama{text-align:left;white-space:nowrap}table.rk .tb,table.rk .jml td{font-weight:700}table.rk .jml td{border-top:2px solid currentColor}';
+function rekapJudul(asOf){const Y=S.cfg.tahun,bl=+asOf.slice(5,7),hr=+asOf.slice(8,10);return (bl===12&&hr===31?'TUTUP BUKU ':'PER ')+hr+' '+MONTHS[bl-1].toUpperCase()+' '+Y;}
+function rekapCetak(){
+  const asOf=S.lapAsOf,c=S.cfg,tgl=+asOf.slice(8,10)+' '+MONTHS[+asOf.slice(5,7)-1]+' '+c.tahun;
+  const ttd=(j,n)=>'<div>'+j+'<b>'+esc(n||'(..............................)')+'</b></div>';
+  const fr=document.createElement('iframe');fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  fr.onload=()=>{const w=fr.contentWindow;w.onafterprint=()=>fr.remove();w.focus();w.print();};
+  fr.srcdoc='<!doctype html><meta charset="utf-8"><title>Simpanan-Anggota-'+asOf+'</title><style>@page{size:A4 landscape;margin:10mm}body{margin:0;color:#000;font:8.5pt Calibri,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}h1,h2{margin:0;text-align:center;font-size:12pt}h2{margin-bottom:10px}thead{display:table-header-group}tr{break-inside:avoid}'+REKAP_CSS+'.ttd{display:flex;justify-content:space-between;text-align:center;margin-top:18px;padding:0 30px;break-inside:avoid}.ttd div{min-width:180px}.ttd b{display:block;margin-top:56px}</style>'+
+    '<h1>SIMPANAN ANGGOTA KOPERASI MEKAR</h1><h2>'+rekapJudul(asOf)+'</h2>'+rekapTabel(asOf)+
+    '<div class="ttd">'+ttd('&nbsp;<br>Ketua',c.ketua)+ttd('Majenang, '+tgl+'<br>Bendahara,',c.bendahara)+'</div>';
+  document.body.appendChild(fr);
+}
+function repSimpanan(E,m,asOf){
+  return '<section class="card"><h3>Simpanan Anggota</h3>'+laporanHead(m)+
+    '<style>'+REKAP_CSS+'table.rk{font-size:12px}</style><div style="overflow-x:auto">'+rekapTabel(asOf)+'</div>'+
+    '<p class="xs mut">Simpanan pokok yang disetor tahun '+S.cfg.tahun+' digabung ke kolom Wajib '+S.cfg.tahun+', mengikuti format rekap.</p>'+
+    '<div class="vact"><button class="btn primary" data-act="rekapxlsx">'+ic('down',20)+'Unduh Excel</button><button class="btn" data-act="rekappdf">'+ic('doc',20)+'Cetak / Simpan PDF</button></div>'+signBlock()+'</section>';
+}
+let _exP=null;
+function loadExcelJS(){
+  if(window.ExcelJS)return Promise.resolve();
+  return _exP||(_exP=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';sc.onload=ok;sc.onerror=()=>{_exP=null;sc.remove();no(new Error('Pustaka Excel gagal dimuat'));};document.head.appendChild(sc);}));
+}
+async function rekapXlsx(){
+  try{
+    await loadExcelJS();
+    const Y=S.cfg.tahun,asOf=S.lapAsOf,bl=+asOf.slice(5,7),hr=+asOf.slice(8,10),BL=MONTHS[bl-1].toUpperCase(),L=rekapSimpanan(asOf);
+    const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('REKAP SIMPANAN ANGGOTA '+Y,{
+      pageSetup:{paperSize:5,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'4:5',horizontalCentered:true,margins:{left:.3,right:.3,top:.5,bottom:.5,header:.2,footer:.2}}});
+    ws.columns=[5,30,14,14,14,14,18,14,14,14,15,18].map(width=>({width}));
+    const tipis={style:'thin'},kotak={top:tipis,left:tipis,bottom:tipis,right:tipis};
+    const isi=(ref,val,o)=>{const c=ws.getCell(ref);c.value=val;o=o||{};c.font={name:'Calibri',size:o.size||12,bold:!!o.bold};c.alignment={horizontal:o.h,vertical:'middle',wrapText:!!o.wrap};return c;};
+    const gabung=(range,val,o)=>{ws.mergeCells(range);isi(range.split(':')[0],val,o);};
+    const judul={size:14,bold:true,h:'center'},kep={bold:true,h:'center',wrap:true};
+    gabung('A1:L1','SIMPANAN ANGGOTA KOPERASI MEKAR',judul);
+    gabung('A2:L2',(bl===12&&hr===31?'TUTUP BUKU ':'PER ')+hr+' '+BL+' '+Y,judul);
+    gabung('A4:A5','NO',kep);gabung('B4:B5','NAMA',kep);
+    gabung('C4:F4','SIMPANAN SAMPAI DENGAN 31 DESEMBER '+(Y-1),kep);
+    gabung('G4:G5','JUMLAH SIMPANAN s.d. 31 Des '+String(Y-1).slice(2),kep);
+    gabung('H4:J4','SIMPANAN JANUARI'+(bl>1?' - '+BL:'')+' '+Y,kep);
+    gabung('K4:K5','SIMPANAN SUDAH DIAMBIL',kep);gabung('L4:L5','JUMLAH TOTAL SIMPANAN',kep);
+    ['SIMPANAN POKOK','SIMPANAN WAJIB','SIMPANAN LEBARAN','SIMPANAN SUKARELA'].forEach((t,i)=>isi('CDEF'[i]+'5',t,kep));
+    ['SIMPANAN WAJIB','SIMPANAN LEBARAN','SIMPANAN SUKA RELA'].forEach((t,i)=>isi('HIJ'[i]+'5',t,kep));
+    ws.getRow(4).height=34;ws.getRow(5).height=34;
+    const KOL='CDEFGHIJKL',angka='_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)';
+    L.forEach((r,i)=>{
+      const n=6+i;isi('A'+n,i+1,{h:'center'});isi('B'+n,r.nama);
+      r.n.forEach((v,k)=>{
+        const col=KOL[k],val=col==='G'?{formula:'SUM(C'+n+':F'+n+')',result:v}:col==='L'?{formula:'(G'+n+'+H'+n+'+I'+n+'+J'+n+')-K'+n,result:v}:v;
+        isi(col+n,val,{bold:col==='L'}).numFmt=angka;
+      });
+    });
+    const akhir=5+L.length,J=akhir+1;
+    gabung('A'+J+':B'+J,'JUMLAH',{bold:true,h:'center'});
+    [...KOL].forEach((col,k)=>{const v=L.reduce((q,r)=>q+r.n[k],0);isi(col+J,L.length?{formula:'SUM('+col+'6:'+col+akhir+')',result:v}:0,{bold:true}).numFmt=angka;});
+    for(let n=4;n<=J;n++)for(let k=1;k<=12;k++)ws.getCell(n,k).border=kotak;
+    for(let k=1;k<=12;k++){ws.getCell(J,k).border={top:{style:'medium'},left:tipis,right:tipis,bottom:{style:'medium'}};}
+    const tebal={style:'medium'};
+    for(let n=4;n<=J;n++)for(let k=1;k<=12;k++){const x=ws.getCell(n,k),o=Object.assign({},x.border);if(n===4)o.top=tebal;if(n===J)o.bottom=tebal;if(k===1)o.left=tebal;if(k===12)o.right=tebal;x.border=o;}
+    const t=J+2,c=S.cfg;
+    gabung('J'+t+':L'+t,'Majenang, '+hr+' '+MONTHS[bl-1]+' '+Y,{h:'center'});
+    isi('B'+(t+1),'Ketua',{h:'center'});gabung('J'+(t+1)+':L'+(t+1),'Bendahara,',{h:'center'});
+    isi('B'+(t+5),c.ketua||'(..............................)',{h:'center'});gabung('J'+(t+5)+':L'+(t+5),c.bendahara||'(..............................)',{h:'center'});
+    const url=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');
+    a.href=url;a.download='Simpanan-Anggota-'+asOf+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }catch(e){console.error(e);toast('Excel gagal dibuat. Periksa internet lalu coba lagi.','bad');}
+}
+const REPS=[['simpanan','Simpanan Anggota'],['modal','Modal Anggota'],['neraca','Neraca'],['nbln','Neraca Bulanan'],['putaran','Putaran Modal dan Jasa'],['jasa','Perhitungan Jasa'],['kas','Kas Umum'],['keluar','Pengeluaran'],['lr','Laba Rugi'],['pinjaman','Pinjaman'],['shu','SHU'],['sehat','Kesehatan']];
+const ADMIN_ONLY=['simpanan','kas','keluar','putaran'];
 function viewLaporan(E){
   if(S.lapM==null)S.lapM=+E.today().slice(5,7);
   const m=S.lapM;let asOf=E.mEnd(m);const tdy=E.today();if(asOf>tdy&&E.mStart(m)<=tdy)asOf=tdy;S.lapAsOf=asOf;
@@ -2152,7 +2428,7 @@ function viewLaporan(E){
     (S.lapT==='nbln'||S.lapT==='putaran'?'':'<div class="chips" role="group" aria-label="Pilih bulan">'+MON.map((x,i)=>'<button data-act="lapm" data-v="'+(i+1)+'" aria-pressed="'+(m===i+1)+'">'+x+'</button>').join('')+'</div>')+'</section>';
   S.lastCSV=null;
   if(!S.isAdmin&&ADMIN_ONLY.includes(S.lapT))S.lapT='modal';
-  const fn={kas:repKas,putaran:repPutaran,jasa:repJasa,modal:repModal,neraca:repNeraca,nbln:repNeracaBln,lr:repLR,pinjaman:repPinjaman,shu:repSHU,sehat:repSehat}[S.lapT];
+  const fn={simpanan:repSimpanan,kas:repKas,keluar:repKeluar,putaran:repPutaran,jasa:repJasa,modal:repModal,neraca:repNeraca,nbln:repNeracaBln,lr:repLR,pinjaman:repPinjaman,shu:repSHU,sehat:repSehat}[S.lapT];
   out+=fn(E,m,asOf);
   if(S.lastCSV)out+='<button class="btn" data-act="csv">'+ic('down',20)+'Unduh tabel (CSV, bisa dibuka di Excel)</button>';
   return out;
@@ -2511,6 +2787,8 @@ const ACT={
   go(t){S.tab=t.dataset.tab;S.sub=t.dataset.sub||S.sub;S.detail=null;S.edit=null;S.histAll=false;S.pre='';renderNow();window.scrollTo(0,0);},
   sub(t){S.sub=t.dataset.v;S.histAll=false;renderNow();},
   lap(t){S.tab='laporan';S.lapT=t.dataset.t;renderNow();window.scrollTo(0,0);},
+  rekapxlsx(){if(S.isAdmin)rekapXlsx();},
+  rekappdf(){if(S.isAdmin)rekapCetak();},
   lapt(t){S.lapT=t.dataset.v;renderNow();},
   lapm(t){S.lapM=+t.dataset.v;renderNow();},
   hist(){S.histAll=!S.histAll;renderNow();},
@@ -2613,6 +2891,7 @@ const ACT={
       const r=await pool(S.pjAwal,async x=>{
         const a=byNo.get(String(x[0]));if(!a)throw new Error('anggota');
         const bunga=x[4]/x[2]*100;
+        if(S.pinjaman.some(p=>p.awal&&p.anggotaId===a.id&&+p.pokok===x[2]&&p.id!==AWAL_PJ_ID(x)))return;
         const okk=await put('pinjaman',AWAL_PJ_ID(x),{anggotaId:a.id,tgl,pokok:x[2],jumlah:x[2],tenor:x[3],bunga,metode:'flat',awal:true});
         if(!okk)throw new Error('gagal');
       },6);
@@ -2624,9 +2903,15 @@ const ACT={
   angtemplate(){angTemplate();},
   stupload(){const f=document.getElementById('sfile');if(f){f.value='';f.click();}},
   stgo(){stRun();},
+  pgdet(){const c=S.pgDet;if(c)saveFile(c.name+'.csv',toCSV(c.T));},
   pgtemplate(){pgTemplate();},
   pgupload(){const f=document.getElementById('pgfile');if(f){f.value='';f.click();}},
   pggo(){pgRun();},
+  sbtemplate(){sbTemplate();},
+  sbupload(){const f=document.getElementById('sbfile');if(f){f.value='';f.click();}},
+  sbatemplate(){sbaTemplate();},
+  sbaupload(){const f=document.getElementById('sbafile');if(f){f.value='';f.click();}},
+  sbago(){sbaRun();},
   pjtemplate(){pjTemplate();},
   pjupload(){const f=document.getElementById('pjfile');if(f){f.value='';f.click();}},
   pjgo(){pjRun();},
@@ -3105,13 +3390,15 @@ function buildImport(rows){
   const g=(r,k)=>ix[k]>=0?String(r[ix[k]]==null?'':r[ix[k]]).trim():'';
   const jabOf=v=>{const t=v.toLowerCase().replace(/\s+/g,' ');if(!t)return JABATAN[0];const m=JABATAN.find(j=>j.toLowerCase()===t);if(m)return m;if(/^(karyawan|tu|tata usaha)/.test(t))return JABATAN[3];return null;};
   const aktifOf=v=>{const t=v.toLowerCase().replace(/\s+/g,' ').trim();if(!t||/^(aktif|a|ya|y|yes|1|true)$/.test(t))return true;if(/^(tidak ?aktif|non ?aktif|nonaktif|tidak|t|no|n|0|false|keluar)$/.test(t))return false;return null;};
-  const okRows=[],errs=[],seenU=new Set(),seenN=new Set();let skip=0;
+  const okRows=[],errs=[],seenU=new Set(),seenN=new Set(),seenA=new Set();let skip=0;
   const nums=S.anggota.map(x=>parseInt(String(x.no||'').replace(/\D/g,''),10)||0);let nextN=Math.max(0,...nums);
   rows.slice(1).forEach((r,i)=>{
     const line=i+2,nama=g(r,'nama');
     if(/^\(contoh\)/i.test(nama)){skip++;return;}
     const bad=m=>errs.push('Baris '+line+(nama?' ('+nama+')':'')+': '+m);
     if(!nama)return bad('nama anggota kosong.');
+    const nn=nama.toLowerCase().replace(/\s+/g,' ');
+    if(seenA.has(nn)||S.anggota.some(x=>String(x.nama).trim().toLowerCase().replace(/\s+/g,' ')===nn))return bad('nama sudah terdaftar atau dobel di file.');
     let no=g(r,'nomor');if(!no){nextN++;no='A-'+String(nextN).padStart(3,'0');}
     const nk=no.toLowerCase();
     if(seenN.has(nk))return bad('nomor anggota '+no+' dobel di file.');
@@ -3123,7 +3410,7 @@ function buildImport(rows){
     if(seenU.has(u))return bad('username '+u+' dobel di file.');
     if(userTaken(u,''))return bad('username '+u+' sudah dipakai.');
     const pw=g(r,'pw');if(pw&&pw.length<6)return bad('password minimal 6 karakter.');
-    seenN.add(nk);seenU.add(u);
+    seenN.add(nk);seenU.add(u);seenA.add(nn);
     okRows.push({nama,no,jabatan:jb,aktif:ak,username:u,pw:pw||DEFAULT_PW,gen:!pw,hp:g(r,'hp'),alamat:g(r,'alamat')});
   });
   return {ok:okRows,errs,skip};
@@ -3196,6 +3483,8 @@ document.addEventListener('change',e=>{
   if(t.id==='impfile'){impFile(t.files&&t.files[0]);return;}
   if(t.id==='safile'){saFile(t.files&&t.files[0]);return;}
   if(t.id==='sfile'){stFile(t.files&&t.files[0]);return;}
+  if(t.id==='sbfile'){pjFile(t.files&&t.files[0],true);return;}
+  if(t.id==='sbafile'){sbaFile(t.files&&t.files[0]);return;}
   if(t.id==='pjfile'){pjFile(t.files&&t.files[0]);return;}
   if(t.id==='pgfile'){pgFile(t.files&&t.files[0]);return;}
   if(t.id==='u_b'){S.upl.bulan=+t.value;const E=engine(S),d=document.getElementById('u_d');if(d){const st=E.mStart(S.upl.bulan),en=E.mEnd(S.upl.bulan),td=todayISO();d.value=en<td||st>td?en:td;}return;}
