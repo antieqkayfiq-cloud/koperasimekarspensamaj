@@ -1203,7 +1203,7 @@ function viewTransaksi(E){
       '<label class="chk"><input type="checkbox" name="awal">Pinjaman saldo awal (sisa dari tahun lalu)</label><p class="xs mut">Jika dicentang: isi sisa pokok, sisa bulan angsuran, dan tanggal 1 Januari.</p>'+
       '<div class="alert ok" id="p_pv" style="display:none"></div>'+
       '<button class="btn primary block">Cairkan pinjaman</button></form>';
-    out+=uploadPinjamanCard()+uploadAngsuranCard(E);
+    out+=uploadPinjamanCard();
     const L=E.loans(E.today()).slice();
     out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman terakhir</h3></div>'+histRows(L,l=>'<div class="li"><div class="tx"><b>'+esc(nm(l.anggotaId))+'</b><span class="xs mut">'+fmtDate(l.tgl)+' · '+l.tenor+' bulan · bunga '+nf1.format(l.bunga)+'% · '+pillText(l.status)+'</span></div><div class="am">'+rp(l.pokok)+'</div>'+delBtn('pinjaman',l.id)+'</div>')+'</section>';
   }
@@ -1217,6 +1217,7 @@ function viewTransaksi(E){
       '<div class="f"><label for="g_t">Keterangan (boleh kosong)</label><input id="g_t" name="ket"></div>'+
       '<button class="btn primary block">Simpan angsuran</button></form>'
       :'<div class="card"><h3>Terima angsuran</h3><p class="mut">Tidak ada pinjaman yang masih berjalan.</p></div>');
+    out+=uploadAngsuranCard(E);
     out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Angsuran terakhir</h3></div>'+histRows(S.angsuran.slice(),t=>'<div class="li"><div class="tx"><b>'+esc(nm(t.anggotaId))+'</b><span class="xs mut">'+fmtDate(t.tgl)+' · pokok '+rp(t.pokok)+' + bunga '+rp(t.bunga)+'</span></div><div class="am">'+rp(t.pokok+t.bunga)+'</div>'+delBtn('angsuran',t.id)+'</div>')+'</section>';
   }
   if(S.sub==='usaha'){
