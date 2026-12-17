@@ -1,0 +1,102 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Kode pengaturan awal, diambil dari aturan lama. Jangan unggah berkas ini ke GitHub.
+    function kodeAwal() { return 'Yafiq160214'; }
+
+    function masuk()   { return request.auth != null; }
+    function profil()  { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function terdaftar() { return masuk() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function pengurus()  { return terdaftar() && profil().role == 'admin'; }
+    function anggotaSaya(aid) { return terdaftar() && profil().role == 'anggota' && profil().anggotaId == aid; }
+
+    // Hanya berlaku sekali, saat membuat Pengurus pertama.
+    function pengurusPertama() {
+      return masuk()
+        && !exists(/databases/$(database)/documents/meta/init)
+        && existsAfter(/databases/$(database)/documents/meta/init)
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.setup == kodeAwal();
+    }
+
+    match /users/{uid} {
+      allow get: if masuk() && (request.auth.uid == uid || pengurus());
+      allow list: if pengurus();
+      allow write: if pengurus()
+        || (request.auth.uid == uid && request.resource.data.role == 'admin' && pengurusPertama());
+    }
+    match /meta/init {
+      allow read: if pengurus();
+      allow create: if pengurusPertama();
+    }
+    match /akun/{id} {
+      allow read: if pengurus();
+      allow write: if pengurus() || (request.auth.uid == id && pengurusPertama());
+    }
+    // Dibaca sebelum masuk (nama pengguna -> email). Tidak bisa didaftar/dijelajahi.
+    match /loginmap/{u} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if pengurus() || pengurusPertama();
+    }
+    match /config/{id} {
+      allow read: if terdaftar();
+      allow write: if pengurus();
+    }
+    match /anggota/{id} {
+      allow get: if pengurus() || anggotaSaya(id);
+      allow list: if pengurus();
+      allow write: if pengurus();
+    }
+    match /simpanan/{id} {
+      allow read: if pengurus() || anggotaSaya(resource.data.anggotaId);
+      allow write: if pengurus();
+    }
+    match /pinjaman/{id} {
+      allow read: if pengurus() || anggotaSaya(resource.data.anggotaId);
+      allow write: if pengurus();
+    }
+    match /angsuran/{id} {
+      allow read: if pengurus() || anggotaSaya(resource.data.anggotaId);
+      allow write: if pengurus();
+    }
+    match /usaha/{id} {
+      allow read, write: if pengurus();
+    }
+    match /setoran/{id} {
+      allow read: if pengurus() || anggotaSaya(resource.data.anggotaId);
+      // Anggota hanya boleh mengirim setorannya sendiri, selalu berstatus menunggu.
+      // Angsuran yang dikirim harus untuk pinjaman milik sendiri (maksimal 3).
+      function pinjamanSendiri(items, i, aid) {
+        return items.size() <= i
+          || get(/databases/$(database)/documents/pinjaman/$(items[i].pinjamanId)).data.anggotaId == aid;
+      }
+      function kirimanSah() {
+        let d = request.resource.data;
+        return anggotaSaya(d.anggotaId)
+          && id == d.anggotaId + '_' + string(d.tahun) + (d.bulan < 10 ? '0' : '') + string(d.bulan)
+          && d.status == 'menunggu' && d.vBend == null && d.vKetua == null && d.posted == false
+          && d.pinjaman.size() <= 3
+          && pinjamanSendiri(d.pinjaman, 0, d.anggotaId)
+          && pinjamanSendiri(d.pinjaman, 1, d.anggotaId)
+          && pinjamanSendiri(d.pinjaman, 2, d.anggotaId);
+      }
+      allow create: if pengurus() || kirimanSah();
+      allow update: if pengurus()
+        || (kirimanSah()
+            && resource.data.anggotaId == request.resource.data.anggotaId
+            && (resource.data.status == 'ditolak'
+                || (resource.data.status == 'menunggu' && resource.data.vBend == null && resource.data.vKetua == null)));
+      allow delete: if pengurus();
+    }
+    match /kredensial/{id} {
+      allow read: if pengurus();
+      // Anggota hanya mencatat kata sandi barunya sendiri, dengan isian yang dibatasi.
+      allow create, update: if pengurus()
+        || (anggotaSaya(id)
+            && request.resource.data.keys().hasOnly(['username', 'pw', 'diganti', 'tgl'])
+            && request.resource.data.diganti == true);
+      allow delete: if pengurus();
+    }
+  }
+}
