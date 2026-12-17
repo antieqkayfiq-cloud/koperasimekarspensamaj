@@ -112,6 +112,20 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 td.nm{white-space:normal;min-width:150px}
 tr.sec td{background:var(--brand-soft);color:var(--brand);font-weight:700;font-size:12.5px;letter-spacing:.04em;text-transform:uppercase}
 tr.tot td{font-weight:700;background:var(--surface2)}
+.kasu td.no,.kasu th{width:1%}
+.kasu td.no{text-align:center;color:var(--ink2)}
+.kasu th.c{text-align:center}
+.kasu .sep{border-left:2px solid var(--line)}
+.kasu td{white-space:normal}
+.kasu td.n{white-space:nowrap}
+.kasu td:nth-child(2),.kasu td:nth-child(5){min-width:150px}
+.nbln th:first-child,.nbln td:first-child{position:sticky;left:0;z-index:1;min-width:150px;max-width:190px;white-space:normal;background:var(--surface);box-shadow:1px 0 0 var(--line)}
+.nbln th:first-child{background:var(--surface2)}
+.nbln tr.tot td:first-child{background:var(--amber-soft)}
+.nbln tr.sec td:first-child{background:var(--violet-soft);white-space:nowrap}
+.kasrumus{border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.kasrumus summary{cursor:pointer;font-weight:700}
+.kasrumus ol{margin:8px 0 0;padding-left:20px;display:grid;gap:6px}
 .pill{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:99px;font-size:12.5px;font-weight:700;background:var(--surface2);color:var(--ink2);white-space:nowrap}
 .pill.good{background:var(--good-bg);color:var(--good)} .pill.warn{background:var(--warn-bg);color:var(--warn)} .pill.bad{background:var(--bad-bg);color:var(--bad)} .pill.brand{background:var(--brand-soft);color:var(--brand)}
 .li{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}
@@ -423,7 +437,7 @@ const KAT_B=['ATK & Cetak','Konsumsi & Rapat','Honor Pengurus','Transport','Biay
 const JABATAN=['Guru PNS','Guru PPPK','Guru Honorer','Karyawan / TU'];
 const SHU_LBL={cadangan:'Dana Cadangan',simpanan:'Jasa Simpanan Anggota',pinjaman:'Jasa Pinjaman Anggota',pengurus:'Pengurus & Pengawas',pendidikan:'Dana Pendidikan',sosial:'Dana Sosial'};
 const DEF={nama:'KSP Mekar SMP Negeri 1 Majenang',tahun:2026,modalAwal:0,modalTgl:'2026-01-01',pokok:100000,wajib:50000,lebaran:50000,bunga:0.8,metode:'menurun',
-  shu:{cadangan:40,simpanan:25,pinjaman:20,pengurus:8,pendidikan:4,sosial:3},ketua:'',bendahara:'',pengawas:'',kasFisik:null,demoCfg:false};
+  shu:{cadangan:40,simpanan:25,pinjaman:20,pengurus:8,pendidikan:4,sosial:3},ketua:'',bendahara:'',pengawas:'',kasFisik:null,demoCfg:false,tutupBulan:0};
 
 const ICONS={
  home:'<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>',
@@ -518,14 +532,24 @@ function engine(D){
     pasiva.total=pasiva.sukarela+pasiva.lebaran+pasiva.pokok+pasiva.wajib+pasiva.modal+pasiva.shu;
     return {aktiva,pasiva,selisih:Math.round(aktiva.total-pasiva.total)};
   }
+  /* Dasar jasa simpanan = rata-rata saldo akhir bulan (pokok + wajib + sukarela) Januari sampai bulan asOf,
+     supaya setoran di ujung tahun tidak mendapat jasa setahun penuh. */
+  function avgBasis(asOf){
+    const M=asOf.slice(0,4)===String(Y)?+asOf.slice(5,7):12,acc={};
+    for(let m=1;m<=M;m++){
+      const per=balances(m===M?asOf:mEnd(m)).per;
+      for(const id in per){const x=per[id];acc[id]=(acc[id]||0)+Math.max(0,x.pokok+x.wajib+x.sukarela);}
+    }
+    for(const id in acc)acc[id]/=M;
+    return acc;
+  }
   function shu(asOf){
     const r=pl(yStart,asOf),pool=Math.max(0,r.laba),P=cfg.shu,alok={};
     Object.keys(P).forEach(k=>{alok[k]=pool*P[k]/100;});
-    const b=balances(asOf);
+    const ab=avgBasis(asOf);
     let totBasis=0;
     const rows=D.anggota.map(a=>{
-      const x=b.per[a.id]||Z();
-      const basis=Math.max(0,x.pokok+x.wajib+x.sukarela);
+      const basis=ab[a.id]||0;
       totBasis+=basis;
       return {a,basis,bunga:r.byA[a.id]||0};
     }).filter(w=>w.a.aktif!==false||w.basis>0||w.bunga>0);
@@ -616,7 +640,7 @@ function engine(D){
     return {pokokBln,bunga1:rate/100*P,totalBunga:total,totalBayar:P+total};
   }
   function suggest(l){
-    const pk=Math.min(l.sisa,Math.round(l.pokok/l.tenor));
+    const pk=(l.nBayar+1>=l.tenor)?l.sisa:Math.min(l.sisa,Math.round(l.pokok/l.tenor));
     const bg=l.sisa<=0?0:Math.round((l.metode==='flat'?l.pokok:l.sisa)*l.bunga/100);
     return {pokok:pk,bunga:bg};
   }
@@ -693,7 +717,39 @@ function ask(msg,okLabel,fn,danger){askFn=fn;openModal('<h3>'+esc(msg.title||'Ko
 
 /* ================= Tulis data ================= */
 function fail(e){toast(e&&(e.code==='permission-denied'||e.code==='invalid_argument')?'Tidak bisa menyimpan. Hanya akun Pengurus yang boleh mengubah data.':'Gagal menyimpan: '+((e&&e.message)||'coba lagi'),'bad');}
-async function put(col,id,data){try{await S.db.collection(col).doc(id).set(data);return true;}catch(e){fail(e);return false;}}
+const AUDIT_COLS=['simpanan','pinjaman','angsuran','usaha'];
+function terkunci(tgl){const t=+S.cfg.tutupBulan||0;return t>0&&!!tgl&&String(tgl)<=S.cfg.tahun+'-'+pad(t)+'-31';}
+const toastKunci=()=>toast('Bulan itu sudah ditutup sampai '+MONTHS[(+S.cfg.tutupBulan||1)-1]+' '+S.cfg.tahun+'. Minta Ketua atau Bendahara membuka tutup buku bila perlu koreksi.','bad');
+function audMeta(){const a=S.akun.find(x=>x.id===S.adminId);return {oleh:(a&&a.nama)||'Pengurus',uid:S.adminId||'',waktu:new Date().toISOString()};}
+async function put(col,id,data){
+  if(AUDIT_COLS.includes(col)){
+    if(terkunci(data.tgl)){toastKunci();return false;}
+    data=Object.assign({},data,{dicatat:audMeta()});
+  }
+  try{await S.db.collection(col).doc(id).set(data);return true;}
+  catch(e){
+    if(data.dicatat&&e&&(e.code==='permission-denied'||e.code==='invalid_argument')){
+      try{
+        const d2=Object.assign({},data);delete d2.dicatat;
+        await S.db.collection(col).doc(id).set(d2);
+        if(!S.noJejak){S.noJejak=true;toast('Tersimpan, tetapi nama pencatat belum bisa direkam. Perbarui aturan Firestore sesuai petunjuk.','bad');}
+        return true;
+      }catch(e2){fail(e2);return false;}
+    }
+    fail(e);return false;
+  }
+}
+/* Pembatalan berjejak: catatan tidak dihapus, hanya ditandai batal (alasan, pelaku, waktu) dan tidak dihitung. */
+async function voidRec(col,id,alasan){
+  const meta=audMeta(),b=S.db.batch(),mk=(al)=>({batal:Object.assign({alasan:al},meta)});
+  b.set(S.db.collection(col).doc(id),mk(alasan),{merge:true});
+  if(col==='pinjaman')S.angsuran.filter(a=>a.pinjamanId===id).forEach(a=>b.set(S.db.collection('angsuran').doc(a.id),mk(alasan+' (pinjaman dibatalkan)'),{merge:true}));
+  try{await b.commit();return true;}
+  catch(e){
+    if(e&&e.code==='permission-denied'){toast('Pembatalan butuh aturan Firestore yang mengizinkan pengurus memperbarui catatan. Lihat petunjuk pemasangan.','bad');return false;}
+    fail(e);return false;
+  }
+}
 async function del(col,id){try{await S.db.collection(col).doc(id).delete();return true;}catch(e){fail(e);return false;}}
 async function saveCfg(p){try{await S.db.doc('config/main').set(Object.assign({},S.cfg,p));return true;}catch(e){fail(e);return false;}}
 async function pool(items,fn,n){let i=0,ok=0,bad=0;const run=async()=>{while(i<items.length){const it=items[i++];try{await fn(it);ok++;}catch(e){bad++;}}};await Promise.all(Array.from({length:Math.min(n||6,items.length)},run));return {ok,bad};}
@@ -869,16 +925,17 @@ function routeView(E){
   if(S.mode==='anggota'&&!meRow()){S.mode=null;S.me=null;S.prevAdmin=false;}
   if(!S.mode)return viewOrphan();
   if(S.mode==='admin'&&!S.isAdmin)return viewNoAdmin();
-  if(S.tab==='beranda')return viewBeranda(E);
-  if(S.tab==='laporan')return viewLaporan(E);
+  if(S.tab==='beranda')return S.isAdmin?viewBeranda(E):viewBerandaAnggota(E);
+  if(S.tab==='laporan')return S.isAdmin?viewLaporan(E):viewLaporanAnggota(E);
   if(!S.isAdmin&&S.tab==='setor')return viewSetor(E);
   if(S.isAdmin){
     if(S.tab==='anggota')return S.edit?viewFormAnggota():S.detail?viewDetail(E,S.detail,true):viewAnggota(E);
     if(S.tab==='transaksi')return viewTransaksi(E);
     if(S.tab==='awal')return viewAwal(E);
     if(S.tab==='atur')return viewAtur(E);
+    return viewBeranda(E);
   }else if(S.tab==='akun')return viewDetail(E,S.me,false);
-  return viewBeranda(E);
+  return viewBerandaAnggota(E);
 }
 
 /* ---------- Masuk, akun ---------- */
@@ -906,6 +963,19 @@ function akunForm(a){
 function akunCard(){
   return '<section class="card"><div class="sec-h"><div><h3>Akun Pengurus</h3><p class="sm mut">Akun untuk Ketua, Bendahara, dan pengurus lain.</p></div><button class="btn sm primary" data-act="akunnew">'+ic('plus',18)+'Tambah</button></div>'+
     (S.akun.length?'<div style="border:1px solid var(--line);border-radius:12px;overflow:hidden">'+S.akun.slice().sort(byNama).map(a=>'<div class="li"><div class="tx"><b>'+esc(a.nama)+'</b><span class="xs mut">'+esc(a.jabatan||'Pengurus')+' · pengguna: '+esc(a.username)+(a.id===S.adminId?' · Anda':'')+'</span></div><button class="btn sm" data-act="akunedit" data-id="'+esc(a.id)+'">Ubah</button>'+(S.akun.length>1&&a.id!==S.adminId?'<button class="ib" aria-label="Hapus akun" data-act="akundel" data-id="'+esc(a.id)+'">'+ic('trash',20)+'</button>':'')+'</div>').join('')+'</div>':'<p class="sm mut">Belum ada akun Pengurus.</p>')+'<button class="btn" data-act="mypw">Ubah kata sandi saya</button></section>';
+}
+function tutupCard(){
+  const t=+S.cfg.tutupBulan||0,jab=myJab();
+  return '<section class="card"><h3>Tutup buku bulanan</h3><p class="sm mut">'+(t?'Buku ditutup sampai <b>'+MONTHS[t-1]+' '+S.cfg.tahun+'</b>'+(S.cfg.tutupOleh?' oleh '+esc(S.cfg.tutupOleh):'')+'. Transaksi bertanggal sampai bulan itu tidak bisa ditambah, diverifikasi, atau dibatalkan.':'Belum ada bulan yang ditutup. Setelah laporan sebuah bulan diperiksa dan cocok dengan uang fisik atau rekening koran, tutup bulannya agar angka tidak berubah.')+'</p>'+
+    (jab?'<div class="f"><label for="tb_m">Tutup sampai bulan</label><select id="tb_m"><option value="0">Tidak ada (buka semua)</option>'+MONTHS.map((m,i)=>'<option value="'+(i+1)+'"'+(t===i+1?' selected':'')+'>'+m+' '+S.cfg.tahun+'</option>').join('')+'</select></div><button type="button" class="btn primary" data-act="tutup">Simpan tutup buku</button><p class="xs mut">Hanya Ketua atau Bendahara yang dapat menutup atau membuka kembali.</p>':'<p class="xs mut">Hanya Ketua atau Bendahara yang dapat menutup atau membuka kembali.</p>')+'</section>';
+}
+function batalCard(){
+  const all=[];['simpanan','pinjaman','angsuran','usaha'].forEach(c=>((S.batal&&S.batal[c])||[]).forEach(x=>all.push([c,x])));
+  all.sort((a,b)=>String((b[1].batal||{}).waktu||'').localeCompare(String((a[1].batal||{}).waktu||'')));
+  const uraian=(c,x)=>c==='simpanan'?(x.jenis==='tarik'?'Tarik ':'Setor ')+(TIPE[x.tipe]||x.tipe)+' · '+nm(x.anggotaId):c==='pinjaman'?'Pinjaman · '+nm(x.anggotaId):c==='angsuran'?'Angsuran · '+nm(x.anggotaId):x.kategori;
+  const jml=(c,x)=>c==='angsuran'?(x.pokok||0)+(x.bunga||0):(x.jumlah||x.pokok||0);
+  return '<section class="card flat"><div style="padding:16px 16px 4px"><h3>Jejak audit: catatan dibatalkan</h3><p class="sm mut">Catatan yang dibatalkan tidak dihitung, tetapi tetap tersimpan untuk pemeriksaan.</p></div>'+
+    (all.length?all.slice(0,30).map(([c,x])=>{const b=x.batal||{};return '<div class="li"><div class="tx"><b>'+esc(uraian(c,x))+' · '+rp(jml(c,x))+'</b><span class="xs mut">Tgl transaksi '+fmtDate(x.tgl)+' · dibatalkan '+esc(b.oleh||'-')+(b.waktu?' · '+esc(String(b.waktu).slice(0,16).replace('T',' ')):'')+'</span><span class="xs">Alasan: '+esc(b.alasan||'-')+'</span>'+(x.dicatat?'<span class="xs mut">Dicatat oleh '+esc(x.dicatat.oleh||'-')+'</span>':'')+'</div></div>';}).join(''):'<div class="empty">Belum ada catatan yang dibatalkan.</div>')+'</section>';
 }
 function aksesCard(){
   const akt=S.anggota.filter(a=>a.aktif!==false),noPw=akt.filter(a=>!a.uid);
@@ -990,6 +1060,34 @@ function viewBeranda(E){
   return out;
 }
 
+/* ---------- Tampilan anggota: hanya data milik sendiri ---------- */
+function saldoSaya(E,asOf){return E.balances(asOf).per[S.me]||{pokok:0,wajib:0,sukarela:0,lebaran:0};}
+function pinjamanSaya(E,asOf){return E.loans(asOf).filter(l=>l.anggotaId===S.me).sort((x,y)=>y.tgl.localeCompare(x.tgl));}
+function viewBerandaAnggota(E){
+  const me=meRow();if(!me)return viewOrphan();
+  const cur=+E.today().slice(5,7),x=saldoSaya(E,'9999-12-31'),L=pinjamanSaya(E,E.today());
+  const sisa=L.reduce((s,l)=>s+l.sisa,0),dd=sDoc(me.id,cur);
+  let out='<section class="hero"><span class="mut sm">Total simpanan saya</span><span class="big">'+rp(x.pokok+x.wajib+x.sukarela+x.lebaran)+'</span><span class="sm mut">'+(sisa>0?'Sisa pinjaman saya '+rp(sisa):'Tidak ada pinjaman berjalan')+'</span><button class="btn sm" style="justify-self:start;margin-top:8px" data-act="tab" data-v="akun">Lihat rincian</button></section>';
+  if(!dd)out+='<div class="alert">'+ic('alert')+'<span>Anda belum menginput setoran '+MONTHS[cur-1]+'.<br><button class="btn sm" data-act="tab" data-v="setor">Input setoran</button></span></div>';
+  else if(dd.status==='ditolak')out+='<div class="alert bad">'+ic('alert')+'<span>Setoran '+MONTHS[cur-1]+' ditolak: '+esc(dd.alasan||'-')+'<br><button class="btn sm" data-act="tab" data-v="setor">Perbaiki setoran</button></span></div>';
+  if(L.some(l=>l.blnTung>0))out+='<div class="alert bad">'+ic('alert')+'<span>Ada angsuran pinjaman Anda yang menunggak.</span></div>';
+  out+='<section class="card"><h3>Saldo simpanan saya</h3><div>'+Object.keys(TIPE).map(k=>'<div class="led"><span>'+TIPE[k]+'</span><b>'+rp(x[k])+'</b></div>').join('')+'</div></section>';
+  return out;
+}
+function viewLaporanAnggota(E){
+  if(S.lapM==null)S.lapM=+E.today().slice(5,7);
+  const m=S.lapM,tdy=E.today();let asOf=E.mEnd(m);if(asOf>tdy&&E.mStart(m)<=tdy)asOf=tdy;S.lapAsOf=asOf;
+  const me=meRow();if(!me)return viewOrphan();
+  const x=saldoSaya(E,asOf),L=pinjamanSaya(E,asOf);
+  const T={cols:[{h:'Uraian',t:'text'},{h:'Jumlah',t:'rp'}],rows:Object.keys(TIPE).map(k=>[TIPE[k],x[k]])};
+  T.rows.push({r:['Total simpanan',x.pokok+x.wajib+x.sukarela+x.lebaran],b:true});
+  L.forEach((l,i)=>T.rows.push(['Sisa pinjaman '+(i+1)+' (cair '+fmtDate(l.tgl)+')',l.sisa]));
+  S.lastCSV={name:'Laporan-Saya-'+MON[m-1]+'-'+S.cfg.tahun,T};
+  return '<section class="card"><h2>Laporan saya</h2><div class="chips" role="group" aria-label="Pilih bulan">'+MON.map((n,i)=>'<button data-act="lapm" data-v="'+(i+1)+'" aria-pressed="'+(m===i+1)+'">'+n+'</button>').join('')+'</div></section>'+
+    '<section class="card"><h3>'+esc(me.nama)+'</h3>'+laporanHead(m)+tbl(T)+signBlock()+'</section>'+
+    '<button class="btn" data-act="csv">'+ic('down',20)+'Unduh tabel (CSV, bisa dibuka di Excel)</button>';
+}
+
 /* ---------- Anggota (admin) ---------- */
 function anggotaList(E){
   const b=E.balances('9999-12-31'),L=E.loans(E.today()),q=S.q.trim().toLowerCase();
@@ -1036,7 +1134,8 @@ function viewDetail(E,id,admin){
   const asOf=E.today(),b=E.balances('9999-12-31').per[id]||{pokok:0,wajib:0,sukarela:0,lebaran:0};
   const tot=b.pokok+b.wajib+b.sukarela+b.lebaran;
   const L=E.loans(E.today()).filter(l=>l.anggotaId===id);
-  const shu=E.shu(asOf).rows.find(w=>w.a.id===id);
+  /* Perkiraan SHU butuh data seluruh anggota, jadi hanya untuk pengurus. */
+  const shu=admin?E.shu(asOf).rows.find(w=>w.a.id===id):null;
   let out=admin?'<button class="btn sm back" data-act="cancel">'+ic('back',18)+'Daftar anggota</button>':'';
   out+='<section class="hero"><span class="mut sm">'+esc(a.no||'')+' · '+stLbl(a)+'</span><h2>'+esc(a.nama)+'</h2><span class="mut sm">Bergabung '+fmtDate(a.tglGabung)+(a.hp?' · '+esc(a.hp):'')+' · Pengguna: '+esc(a.username||String(a.no||'').toLowerCase())+(a.alamat?'<br>'+esc(a.alamat):'')+'</span></section>';
   if(!admin&&!S.prevAdmin)out+=amanCard();
@@ -1312,7 +1411,7 @@ async function postPengurus(aid,bl,rows){
   return {n,sum};
 }
 function memberLoans(E,aid){return E.loans('9999-12-31').filter(l=>l.anggotaId===aid&&l.sisa>0).sort((a,b)=>a.tgl.localeCompare(b.tgl)||String(a.id).localeCompare(String(b.id)));}
-function loanSug(l){const bg=Math.round((l.metode==='flat'?l.pokok:l.sisa)*l.bunga/100);const pk=Math.min(l.sisa,Math.round(l.pokok/l.tenor));return {bunga:bg,pokok:pk,total:pk+bg};}
+function loanSug(l){const bg=Math.round((l.metode==='flat'?l.pokok:l.sisa)*l.bunga/100);const pk=(l.nBayar+1>=l.tenor)?l.sisa:Math.min(l.sisa,Math.round(l.pokok/l.tenor));return {bunga:bg,pokok:pk,total:pk+bg};}
 function sRows(d){
   let r='';
   [['wajib','Simpanan Wajib'],['sukarela','Simpanan Sukarela'],['lebaran','Simpanan Lebaran']].forEach(k=>{if(d[k[0]]>0)r+='<div class="led"><span>'+k[1]+'</span><b>'+rp(d[k[0]])+'</b></div>';});
@@ -1421,6 +1520,7 @@ async function vfApprove(id){
   }
   const rec=recorded(d.anggotaId,d.bulan,id);
   if(['wajib','sukarela','lebaran'].some(k=>d[k]>0&&rec.s[k])||(d.pinjaman||[]).some(p=>rec.l[p.pinjamanId]))return toast('Setoran ini bertumbukan dengan catatan yang sudah ada bulan itu. Tolak, atau hapus catatan ganda lebih dulu.','bad');
+  if(terkunci(d.tahun+'-'+pad(d.bulan)+'-01'))return toastKunci();
   const ak=S.akun.find(x=>x.id===S.adminId)||{};
   const me={uid:S.adminId,nama:ak.nama||'',jabatan:rl==='ketua'?'Ketua':'Bendahara',tgl:new Date().toISOString()};
   const ref=S.db.collection('setoran').doc(id);
@@ -1458,13 +1558,16 @@ function saldoAwal(){
   const modal=S.cfg.modalTgl<=y?(+S.cfg.modalAwal||0):0;
   return Object.assign(t,{simpanan,piutang,modal,modalTotal:modal+simpanan,kas:modal+simpanan-piutang});
 }
-/* Data bawaan: simpanan awal 1 Jan 2026 (55 anggota, total Rp 789.522.030). Piutang pinjaman menyusul. */
-const AWAL_ANGGOTA_CSV="No;Nomor Anggota;Nama Anggota;Status (Aktif / Tidak Aktif);Username;Password;Nomor HP (opsional);Alamat (opsional);Jabatan (opsional)\n1;103;SARNO;Aktif;a103;;;;\n2;30;YETTY MARTINI;Aktif;a030;;;;\n3;31;EEM;Aktif;a031;;;;\n4;32;SRI SUPRIHATIN;Aktif;a032;;;;\n5;33;RUMIYATI;Aktif;a033;;;;\n6;36;IRAWAN;Aktif;a036;;;;\n7;37;MARNI M;Aktif;a037;;;;\n8;40;H. SYAHRI;Aktif;a040;;;;\n9;42;Hj. MUSTAIDAH;Aktif;a042;;;;\n10;44;DARGO;Aktif;a044;;;;\n11;47;PUJIONO;Aktif;a047;;;;\n12;50;PUJO S;Aktif;a050;;;;\n13;52;Hj. MURTININGSIH;Aktif;a052;;;;\n14;54;AMIR MAHMUD;Aktif;a054;;;;\n15;58;HANI;Aktif;a058;;;;\n16;59;EKO BUDI P;Aktif;a059;;;;\n17;61;AHMAD S;Aktif;a061;;;;\n18;62;TOHIRIN;Aktif;a062;;;;\n19;63;AJI PUNAJI;Aktif;a063;;;;\n20;64;NANI HANDAYANI;Aktif;a064;;;;\n21;76;YOSEF ARIAWAN;Aktif;a076;;;;\n22;77;M. FATUROHMAN;Aktif;a077;;;;\n23;78;BADRUDIN LATIF;Aktif;a078;;;;\n24;79;MULYANTO;Aktif;a079;;;;\n25;82;ANTON HARTANTO;Aktif;a082;;;;\n26;83;BAGYO SUSILO;Aktif;a083;;;;\n27;84;AGUN PRIANTONO;Aktif;a084;;;;\n28;86;KARTINI;Aktif;a086;;;;\n29;87;ANIS SURYANI;Aktif;a087;;;;\n30;89;SITI NURNANINGSIH;Aktif;a089;;;;\n31;90;SITI NGAFIAH;Aktif;a090;;;;\n32;93;YESSY NUR AINI;Aktif;a093;;;;\n33;98;DEDEH WIDIANINGSIH;Aktif;a098;;;;\n34;100;SRI WAHYUNINGSIH;Aktif;a100;;;;\n35;101;RUSWIN;Aktif;a101;;;;\n36;102;ANGGA ANUGRAH;Aktif;a102;;;;\n37;104;RAHAYU PUJI ASTUTI;Aktif;a104;;;;\n38;105;ENDANG PUJI ASTUTI;Aktif;a105;;;;\n39;106;MAULIDA R. MILLAH;Aktif;a106;;;;\n40;107;PUPUT RIMBAWANTO;Aktif;a107;;;;\n41;109;SITI AISAH;Aktif;a109;;;;\n42;110;DENI SAELA ZULFIKAR;Aktif;a110;;;;\n43;111;DIAH TRI SULISTTIOWATI;Aktif;a111;;;;\n44;112;ARIF MASRURI;Aktif;a112;;;;\n45;113;TRI HARYATI;Aktif;a113;;;;\n46;114;GINA LIEN DIANA;Aktif;a114;;;;\n47;115;LABORA ULI SIMBOLON;Aktif;a115;;;;\n48;116;SAFITRI ROCHAENI;Aktif;a116;;;;\n49;117;SANSISKA ATMANINGRUM;Aktif;a117;;;;\n50;118;NAFIAH INDRI ATMOKO;Aktif;a118;;;;\n51;119;RIESA MEMOLITA P;Aktif;a119;;;;\n52;120;NADA KUSHERAWATI;Aktif;a120;;;;\n53;121;WAHUDIN B. GUNAWAN;Aktif;a121;;;;\n54;122;DINA INDRIASARI;Aktif;a122;;;;\n55;123;BANGKIT GINARSIH;Aktif;a123;;;;";
-const AWAL_SALDO_CSV="Nomor Anggota;Nama Anggota;Simpanan Pokok;Simpanan Wajib;Simpanan Sukarela;Simpanan Lebaran\n103;SARNO;25000;1850000;0;6000000\n30;YETTY MARTINI;25000;5120000;500340;1200000\n31;EEM;25000;5060000;3480340;2400000\n32;SRI SUPRIHATIN;25000;5030000;84165000;12000000\n33;RUMIYATI;25000;5035000;53115000;12000000\n36;IRAWAN;25000;5015000;350340;0\n37;MARNI M;25000;4990000;515490;11250000\n40;H. SYAHRI;25000;4855000;380340;2400000\n42;Hj. MUSTAIDAH;25000;4825000;89050340;11250000\n44;DARGO;25000;4785000;380340;2400000\n47;PUJIONO;25000;4735000;13950340;6000000\n50;PUJO S;25000;3685000;350340;0\n52;Hj. MURTININGSIH;25000;4475000;26780340;12000000\n54;AMIR MAHMUD;25000;4255000;200240;3600000\n58;HANI;25000;4505000;550340;1200000\n59;EKO BUDI P;25000;4055000;465490;3000000\n61;AHMAD S;25000;4015000;165490;1800000\n62;TOHIRIN;25000;4015000;165490;1200000\n63;AJI PUNAJI;25000;4015000;165490;1200000\n64;NANI HANDAYANI;25000;4015000;67350000;12000000\n76;YOSEF ARIAWAN;25000;3535000;223490;0\n77;M. FATUROHMAN;25000;3535000;165490;2400000\n78;BADRUDIN LATIF;25000;3525000;135490;1800000\n79;MULYANTO;25000;3525000;165490;6000000\n82;ANTON HARTANTO;25000;3285000;11125490;6000000\n83;BAGYO SUSILO;25000;3215000;50000;2400000\n84;AGUN PRIANTONO;25000;3165000;165490;1200000\n86;KARTINI;25000;3215000;2350000;3600000\n87;ANIS SURYANI;25000;3165000;0;2400000\n89;SITI NURNANINGSIH;25000;3105000;0;7650000\n90;SITI NGAFIAH;25000;3105000;0;4050000\n93;YESSY NUR AINI;25000;3085000;2000000;3600000\n98;DEDEH WIDIANINGSIH;25000;2985000;0;2100000\n100;SRI WAHYUNINGSIH;25000;2805000;0;2400000\n101;RUSWIN;25000;2465000;0;2100000\n102;ANGGA ANUGRAH;25000;1850000;0;2400000\n104;RAHAYU PUJI ASTUTI;25000;1850000;66500000;12000000\n105;ENDANG PUJI ASTUTI;25000;1850000;0;0\n106;MAULIDA R. MILLAH;25000;1850000;0;2250000\n107;PUPUT RIMBAWANTO;25000;1790000;0;0\n109;SITI AISAH;25000;1630000;0;1050000\n110;DENI SAELA ZULFIKAR;25000;1630000;0;600000\n111;DIAH TRI SULISTTIOWATI;25000;1550000;15680000;2400000\n112;ARIF MASRURI;25000;1550000;0;0\n113;TRI HARYATI;25000;1435000;0;1200000\n114;GINA LIEN DIANA;25000;1435000;0;2400000\n115;LABORA ULI SIMBOLON;25000;1435000;0;1200000\n116;SAFITRI ROCHAENI;50000;1150000;0;1200000\n117;SANSISKA ATMANINGRUM;50000;1150000;0;1800000\n118;NAFIAH INDRI ATMOKO;50000;1150000;0;1800000\n119;RIESA MEMOLITA P;50000;950000;0;600000\n120;NADA KUSHERAWATI;50000;950000;0;1050000\n121;WAHUDIN B. GUNAWAN;50000;800000;0;600000\n122;DINA INDRIASARI;50000;600000;550000;0\n123;BANGKIT GINARSIH;50000;500000;450000;0";
-/* Piutang pinjaman awal 1 Jan 2026 (hasil revisi sisa piutang Des 2025). Kolom: nomor anggota, urutan pinjaman, sisa pokok, sisa bulan angsuran, jasa per bulan.
-   Catatan untuk diperbaiki kemudian: (1) 4 pinjaman angsuran tidak teratur dikoreksi manual (Irawan 15 jt, Marni M 18 jt, Rahayu Puji 10 jt, Riesa 15 jt; Marni perlu konfirmasi),
-   (2) Nada Kusherawati digabung jadi satu pinjaman 12.920.000 (pinjaman lama + pinjaman baru Des), (3) sebrakan belum lunas (+/- 93 jt) dan catatan manual 21 jt belum dimasukkan. */
-const AWAL_PINJAMAN=[[30,1,34500000,23,360000],[30,2,12000000,12,240000],[32,1,4000000,2,160000],[33,1,19200000,24,192000],[36,1,1068000,8,32000],[36,2,15000000,6,40000],[37,1,7000000,7,160000],[37,2,18000000,7,48000],[42,1,5000000,2,160000],[44,1,20000000,10,400000],[54,1,21000000,14,360000],[58,1,5000000,10,80000],[59,1,2500000,5,40000],[61,1,7000000,14,80000],[62,1,7500000,15,80000],[63,1,400000,2,16000],[76,1,400000,2,48000],[76,2,2668000,8,80000],[76,3,9338000,28,80000],[82,1,2000000,2,80000],[84,1,8335000,5,400000],[86,1,2000000,5,32000],[86,2,4000000,8,40000],[87,2,7500000,15,80000],[87,3,10000000,10,80000],[93,1,2000000,2,80000],[101,1,3250000,13,40000],[101,2,800000,2,32000],[101,3,500000,5,8000],[102,1,1500000,3,120000],[102,2,3750000,15,40000],[104,1,10000000,3,40000],[105,1,8450000,13,104000],[106,1,4200000,7,48000],[109,1,3750000,15,40000],[109,2,400000,2,16000],[110,1,12750000,17,120000],[111,1,19000000,19,240000],[112,1,4900000,14,56000],[112,2,2700000,9,48000],[113,1,13000000,13,240000],[113,2,1600000,8,16000],[116,1,17342000,26,160000],[119,1,7000000,7,160000],[119,2,15000000,5,40000],[120,1,12920000,30,104000],[121,1,1750000,7,40000],[121,2,2100000,14,24000]];
+function pilihDataAwal(){
+  const i=document.createElement('input');i.type='file';i.accept='.json,application/json';
+  i.onchange=async()=>{
+    try{const d=JSON.parse(await i.files[0].text());
+      if(typeof d.anggota!=='string'||typeof d.saldo!=='string'||!Array.isArray(d.pinjaman))throw new Error('format');
+      S.dataAwal=d;toast('Berkas data awal terbaca.');renderNow();
+    }catch(e){toast('Berkas data awal tidak bisa dibaca.','bad');}
+  };
+  i.click();
+}
 const AWAL_PJ_ID=(r)=>'awalpj-'+r[0]+'-'+r[1];
 function awalCard(){
   const a=saldoAwal(),Y=S.cfg.tahun,led=(l,v)=>'<div class="led"><span>'+l+'</span><b>'+rp(v)+'</b></div>';
@@ -1472,7 +1575,7 @@ function awalCard(){
   return '<section class="card"><h3>Unggah simpanan tahun lalu</h3><p class="mut sm">Saldo simpanan tiap anggota per tutup buku '+(Y-1)+' (31 Desember). Seluruhnya otomatis masuk ke modal awal tahun '+Y+'. Unggah ulang untuk mengoreksi; data tidak menjadi ganda.</p>'+
    '<div class="vact"><button class="btn" data-act="satemplate">Unduh template</button><button class="btn primary" data-act="saupload">Unggah simpanan '+(Y-1)+' (Excel / CSV)</button></div><input type="file" id="safile" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>'+
    '<p class="xs mut">Kolom Excel/CSV: Nomor Anggota, Nama Anggota, Simpanan Pokok, Simpanan Wajib, Simpanan Lebaran, Simpanan Sukarela. File Excel “Simpanan Modal Awal Tahun” dapat langsung diunggah. Jika nomor anggota kosong atau 0, anggota dicocokkan lewat nama.</p>'+
-   '<div style="border:1px dashed var(--line,#bbb);border-radius:12px;padding:12px;margin:8px 0;display:grid;gap:8px"><b>Data bawaan simpanan awal 2026</b><p class="sm mut">55 anggota, total simpanan Rp 789.522.030. Jalankan berurutan: langkah 1, 2, lalu 3 (piutang pinjaman awal, hasil revisi, ada catatan yang masih perlu diperbaiki).</p><button class="btn" data-act="awalanggota">1. Muat 55 anggota</button><button class="btn primary" data-act="awalsaldo">2. Muat saldo awal simpanan</button><button class="btn primary" data-act="awalpinjam">3. Muat piutang pinjaman awal</button></div>'+
+   '<div style="border:1px dashed var(--line,#bbb);border-radius:12px;padding:12px;margin:8px 0;display:grid;gap:8px"><b>Data awal dari berkas pribadi</b><p class="sm mut">Pilih berkas data-awal-PRIVAT.json yang disimpan pengurus, lalu jalankan berurutan: langkah 1, 2, 3. Berkas ini jangan diunggah ke GitHub.</p><button class="btn" data-act="awalfile">'+(S.dataAwal?'✓ Berkas sudah dipilih':'Pilih berkas data awal')+'</button><button class="btn" data-act="awalanggota">1. Muat 55 anggota</button><button class="btn primary" data-act="awalsaldo">2. Muat saldo awal simpanan</button><button class="btn primary" data-act="awalpinjam">3. Muat piutang pinjaman awal</button></div>'+
    led('Piutang pinjaman awal',a.piutang)+led('Kas awal menurut buku',a.kas)+
    '<form data-form="kasawal" autocomplete="off" style="display:grid;gap:8px;margin-top:8px"><div class="f"><label for="sa_k">Kas + bank nyata per 1 Januari (Rp), opsional</label><input id="sa_k" name="kas" class="money" inputmode="numeric" required><small>Isi setelah simpanan dan pinjaman awal lengkap. Modal koperasi di luar simpanan dihitung: kas + piutang − simpanan.</small></div><button class="btn block">Cocokkan modal koperasi</button></form></section>';
 }
@@ -1620,7 +1723,92 @@ async function saFile(file){
     const res=await pool(items,it=>{const ref=S.db.collection('simpanan').doc(it.id);return it.v?ref.set(it.data):ref.delete();},6);
     toast(res.bad?res.bad+' gagal, unggah ulang.':'Simpanan awal tersimpan, masuk ke modal awal',res.bad?'bad':'');renderNow();});
 }
+/* ---------- Buku Kas Umum (susunan dan rumus mengikuti KAS_UMUM.xlsx) ----------
+   DEBET  = saldo bulan lalu + simpanan (pokok, wajib, lebaran, sukarela) + angsuran + jasa/tutupan + pendapatan lain
+   KREDIT = pinjaman baru + pengambilan simpanan + biaya kegiatan
+   JUMLAH            = jumlah semua baris di sisi itu
+   SALDO             = JUMLAH DEBET - JUMLAH KREDIT (ditulis di sisi kredit)
+   JUMLAH PENUTUPAN  = debet: JUMLAH DEBET; kredit: JUMLAH KREDIT + SALDO (hasilnya sama, kas seimbang)
+   SALDO menjadi "Saldo bulan lalu" bulan berikutnya. */
+function kasUmum(E,m,asOf){
+  const st=E.mStart(m),inM=t=>t>=st&&t<=asOf;
+  const sum=(a,f)=>a.reduce((q,x)=>q+f(x),0);
+  const sim=S.simpanan.filter(x=>!x.awal&&inM(x.tgl));
+  const setor=k=>sum(sim.filter(x=>x.jenis!=='tarik'&&x.tipe===k),x=>x.jumlah);
+  const tarik=ks=>sum(sim.filter(x=>x.jenis==='tarik'&&ks.includes(x.tipe)),x=>x.jumlah);
+  const ang=sum(S.angsuran.filter(x=>inM(x.tgl)),x=>x.pokok+x.bunga);
+  const us=S.usaha.filter(x=>inM(x.tgl));
+  const pend=x=>us.filter(u=>u.jenis==='pendapatan'&&x(u.kategori));
+  const jasa=sum(pend(k=>k==='Jasa/Bunga Bank'),x=>x.jumlah);
+  const tutup=sum(pend(k=>k==='Administrasi Pinjaman'),x=>x.jumlah);
+  const lain=sum(pend(k=>k!=='Jasa/Bunga Bank'&&k!=='Administrasi Pinjaman'),x=>x.jumlah);
+  const modal=(S.cfg.modalTgl>E.mStart(1)&&inM(S.cfg.modalTgl))?(+S.cfg.modalAwal||0):0;
+  const lalu=m===1?saldoAwal().kas:E.kas(E.mEnd(m-1));
+  const deb=[
+    ['Saldo bulan lalu',lalu],
+    ['Simpanan Pokok',setor('pokok')],
+    ['Simpanan Wajib',setor('wajib')],
+    ['Simpanan Lebaran',setor('lebaran')],
+    ['Simpanan Sukarela',setor('sukarela')],
+    ['Angsuran Pinjaman 1, 2, 3 (pokok + jasa)',ang],
+    ['Sebrakan',0],
+    ['Jasa (bunga bank)',jasa],
+    ['Tutupan (administrasi pinjaman)',tutup],
+    ['Pendapatan lain (denda dan lainnya)',lain]
+  ];
+  if(modal)deb.push(['Modal awal',modal]);
+  // pinjaman baru dibagi ke baris 1, 2, 3 menurut urutan pinjaman aktif milik anggota yang sama
+  const L=E.loans(asOf),slot=[0,0,0];
+  S.pinjaman.filter(x=>!x.awal&&inM(x.tgl)).forEach(p=>{
+    const n=L.filter(q=>q.anggotaId===p.anggotaId&&q.id!==p.id&&q.sisa>0&&(q.tgl<p.tgl||(q.tgl===p.tgl&&String(q.id)<String(p.id)))).length;
+    slot[Math.min(2,n)]+=p.pokok;
+  });
+  const kre=[
+    ['Piutang/pinjaman 1',slot[0]],['Piutang/pinjaman 2',slot[1]],['Piutang/pinjaman 3',slot[2]],
+    ['Pengambilan simp. Lebaran',tarik(['lebaran'])],
+    ['Pengambilan simpanan sukarela',tarik(['sukarela'])],
+    ['Pengambilan simpanan pokok, wajib',tarik(['pokok','wajib'])],
+    ['Sebrakan',0]
+  ];
+  const bi={};us.filter(u=>u.jenis!=='pendapatan').forEach(u=>{bi[u.kategori]=(bi[u.kategori]||0)+u.jumlah;});
+  const ks=Object.keys(bi);
+  if(ks.length)ks.forEach(k=>kre.push(['Biaya: '+k,bi[k]]));else kre.push(['Biaya kegiatan dan operasional',0]);
+  const jd=sum(deb,r=>r[1]),jk=sum(kre,r=>r[1]),saldo=jd-jk;
+  return {deb,kre,jd,jk,saldo,pd:jd,pk:jk+saldo,neraca:E.kas(asOf)};
+}
 function repKas(E,m,asOf){
+  const K=kasUmum(E,m,asOf),Y=S.cfg.tahun,N=Math.max(K.deb.length,K.kre.length,10);
+  const cell=(r,i)=>r?'<td class="no">'+(i+1)+'</td><td>'+esc(r[0])+'</td><td class="n">'+(r[1]?rp(r[1]):'')+'</td>':'<td class="no"></td><td></td><td class="n"></td>';
+  let body='';
+  for(let i=0;i<N;i++)body+='<tr>'+cell(K.deb[i],i)+cell(K.kre[i],i).replace('<td class="no">','<td class="no sep">')+'</tr>';
+  const sumRow=(l,a,b,c)=>'<tr class="tot"><td></td><td>'+l+'</td><td class="n">'+(a==null?'':rp(a))+'</td><td class="sep"></td><td>'+l+'</td><td class="n">'+(b==null?'':rp(b))+'</td></tr>';
+  body+=sumRow('JUMLAH',K.jd,K.jk);
+  body+='<tr class="tot"><td></td><td>SALDO</td><td class="n"></td><td class="sep"></td><td>SALDO</td><td class="n">'+rp(K.saldo)+'</td></tr>';
+  body+=sumRow('JUMLAH PENUTUPAN',K.pd,K.pk);
+  const sama=Math.round(K.saldo)===Math.round(K.neraca);
+  const T={cols:[{h:'No',t:'num'},{h:'Debet (uraian)',t:'text'},{h:'Jumlah',t:'rp'},{h:'No',t:'num'},{h:'Kredit (uraian)',t:'text'},{h:'Jumlah',t:'rp'}],rows:[
+    {sec:'BUKU KAS UMUM '+String(S.cfg.nama||'').toUpperCase()},{sec:'BULAN '+MONTHS[m-1].toUpperCase()+' '+Y}]};
+  for(let i=0;i<N;i++){const d=K.deb[i],k=K.kre[i];T.rows.push([d?i+1:null,d?d[0]:null,d?d[1]:null,k?i+1:null,k?k[0]:null,k?k[1]:null]);}
+  T.rows.push({r:[null,'JUMLAH',K.jd,null,'JUMLAH',K.jk],b:true});
+  T.rows.push({r:[null,'SALDO',null,null,'SALDO',K.saldo],b:true});
+  T.rows.push({r:[null,'JUMLAH PENUTUPAN',K.pd,null,'JUMLAH PENUTUPAN',K.pk],b:true});
+  S.lastCSV={name:'Buku-Kas-Umum-'+MON[m-1]+'-'+Y,T};
+  const rumus='<details class="kasrumus"><summary>Rumus dan alur buku kas umum</summary><ol class="sm">'+
+    '<li><b>Saldo bulan lalu</b> (debet no. 1) = SALDO bulan sebelumnya. Untuk Januari, diambil dari saldo awal tahun.</li>'+
+    '<li><b>Debet</b> = simpanan pokok + wajib + lebaran + sukarela + angsuran pinjaman (pokok + jasa) + sebrakan + jasa + tutupan + pendapatan lain.</li>'+
+    '<li><b>Kredit</b> = pinjaman baru (baris 1, 2, 3) + pengambilan simpanan lebaran, sukarela, pokok dan wajib + sebrakan + biaya kegiatan.</li>'+
+    '<li><b>JUMLAH</b> = total semua baris di sisi debet, dan total semua baris di sisi kredit.</li>'+
+    '<li><b>SALDO</b> = JUMLAH debet − JUMLAH kredit. Angkanya ditulis di sisi kredit supaya kedua sisi seimbang.</li>'+
+    '<li><b>JUMLAH PENUTUPAN</b>: debet = JUMLAH debet; kredit = JUMLAH kredit + SALDO. Kedua angka harus sama.</li>'+
+    '<li>SALDO bulan ini menjadi <b>Saldo bulan lalu</b> bulan berikutnya, dan harus sama dengan Kas di Neraca.</li></ol>'+
+    '<p class="xs mut">Pinjaman baru dibagi ke baris 1, 2, 3 menurut urutan pinjaman aktif milik anggota yang sama. Baris Sebrakan belum punya pencatatan di aplikasi, jadi tampil kosong.</p></details>';
+  return '<section class="card"><h3>Buku Kas Umum</h3>'+laporanHead(m)+
+    '<div class="tw"><table class="kasu"><thead><tr><th colspan="3" class="c">DEBET</th><th colspan="3" class="c sep">KREDIT</th></tr>'+
+    '<tr><th>No</th><th>Uraian</th><th class="n">Jumlah</th><th class="sep">No</th><th>Uraian</th><th class="n">Jumlah</th></tr></thead><tbody>'+body+'</tbody></table></div>'+
+    '<div class="alert'+(sama?' ok':'')+'" style="'+(sama?'background:var(--good-bg);color:var(--good)':'')+'">'+ic('alert')+'<span>'+(sama?'Saldo kas umum sama dengan Kas di Neraca ('+rp(K.neraca)+').':'Saldo kas umum '+rp(K.saldo)+' berbeda dari Kas di Neraca '+rp(K.neraca)+'. Periksa catatan yang tanggalnya di luar bulan ini.')+'</span></div>'+
+    rumus+signBlock()+'</section>'+repKasRinci(E,m,asOf);
+}
+function repKasRinci(E,m,asOf){
   const y=E.mStart(1),st=E.mStart(m),o=saldoAwal(),ev=[];
   const add=(t,u,masuk,keluar)=>{if(t>=st&&t<=asOf)ev.push({t,u,masuk,keluar});};
   S.simpanan.filter(x=>!x.awal).forEach(x=>add(x.tgl,(x.jenis==='tarik'?'Penarikan ':'Setoran ')+TIPE[x.tipe]+' · '+nm(x.anggotaId),x.jenis==='tarik'?0:x.jumlah,x.jenis==='tarik'?x.jumlah:0));
@@ -1634,8 +1822,7 @@ function repKas(E,m,asOf){
   let mi=0,ke=0;
   ev.forEach(e=>{saldo+=e.masuk-e.keluar;mi+=e.masuk;ke+=e.keluar;T.rows.push([e.t,e.u,e.masuk||null,e.keluar||null,saldo]);});
   T.rows.push({r:[null,'Jumlah dan saldo akhir',mi,ke,saldo],b:true});
-  S.lastCSV={name:'Buku-Kas-Umum-'+MON[m-1]+'-'+S.cfg.tahun,T};
-  return '<section class="card"><h3>Buku Kas Umum</h3>'+laporanHead(m)+tbl(T)+signBlock()+'</section>';
+  return '<section class="card"><h3>Rincian kas per tanggal</h3><p class="mut sm">Urutan transaksi bulan ini. Saldo akhirnya sama dengan SALDO di Buku Kas Umum.</p>'+tbl(T)+'</section>';
 }
 function strukCard(E){
   if(!S.skp)S.skp={bulan:+E.today().slice(5,7),per:'6',aid:''};
@@ -1732,15 +1919,16 @@ function signBlock(){
   const c=S.cfg;if(!c.ketua&&!c.bendahara&&!c.pengawas)return '';
   return '<div class="sign">'+(c.ketua?'<div>Ketua<b>'+esc(c.ketua)+'</b></div>':'')+(c.bendahara?'<div>Bendahara<b>'+esc(c.bendahara)+'</b></div>':'')+(c.pengawas?'<div>Pengawas<b>'+esc(c.pengawas)+'</b></div>':'')+'</div>';
 }
-const REPS=[['modal','Modal Anggota'],['neraca','Neraca'],['kas','Kas Umum'],['lr','Laba Rugi'],['pinjaman','Pinjaman'],['shu','SHU'],['sehat','Kesehatan']];
+const REPS=[['modal','Modal Anggota'],['neraca','Neraca'],['nbln','Neraca Bulanan'],['putaran','Putaran Modal dan Jasa'],['jasa','Perhitungan Jasa'],['kas','Kas Umum'],['lr','Laba Rugi'],['pinjaman','Pinjaman'],['shu','SHU'],['sehat','Kesehatan']];
+const ADMIN_ONLY=['kas','putaran'];
 function viewLaporan(E){
   if(S.lapM==null)S.lapM=+E.today().slice(5,7);
   const m=S.lapM;let asOf=E.mEnd(m);const tdy=E.today();if(asOf>tdy&&E.mStart(m)<=tdy)asOf=tdy;S.lapAsOf=asOf;
-  let out='<section class="card"><h2>Laporan</h2><div class="chips" role="group" aria-label="Pilih laporan">'+REPS.filter(r=>S.isAdmin||r[0]!=='kas').map(r=>'<button data-act="lapt" data-v="'+r[0]+'" aria-pressed="'+(S.lapT===r[0])+'">'+r[1]+'</button>').join('')+'</div>'+
-    '<div class="chips" role="group" aria-label="Pilih bulan">'+MON.map((x,i)=>'<button data-act="lapm" data-v="'+(i+1)+'" aria-pressed="'+(m===i+1)+'">'+x+'</button>').join('')+'</div></section>';
+  let out='<section class="card"><h2>Laporan</h2><div class="chips" role="group" aria-label="Pilih laporan">'+REPS.filter(r=>S.isAdmin||!ADMIN_ONLY.includes(r[0])).map(r=>'<button data-act="lapt" data-v="'+r[0]+'" aria-pressed="'+(S.lapT===r[0])+'">'+r[1]+'</button>').join('')+'</div>'+
+    (S.lapT==='nbln'||S.lapT==='putaran'?'':'<div class="chips" role="group" aria-label="Pilih bulan">'+MON.map((x,i)=>'<button data-act="lapm" data-v="'+(i+1)+'" aria-pressed="'+(m===i+1)+'">'+x+'</button>').join('')+'</div>')+'</section>';
   S.lastCSV=null;
-  if(!S.isAdmin&&S.lapT==='kas')S.lapT='modal';
-  const fn={kas:repKas,modal:repModal,neraca:repNeraca,lr:repLR,pinjaman:repPinjaman,shu:repSHU,sehat:repSehat}[S.lapT];
+  if(!S.isAdmin&&ADMIN_ONLY.includes(S.lapT))S.lapT='modal';
+  const fn={kas:repKas,putaran:repPutaran,jasa:repJasa,modal:repModal,neraca:repNeraca,nbln:repNeracaBln,lr:repLR,pinjaman:repPinjaman,shu:repSHU,sehat:repSehat}[S.lapT];
   out+=fn(E,m,asOf);
   if(S.lastCSV)out+='<button class="btn" data-act="csv">'+ic('down',20)+'Unduh tabel (CSV, bisa dibuka di Excel)</button>';
   return out;
@@ -1783,6 +1971,231 @@ function repNeraca(E,m,asOf){
     (n.selisih!==0?'<div class="alert bad">'+ic('alert')+'<span>Neraca selisih '+rp(n.selisih)+'. Kemungkinan ada transaksi bertanggal sebelum tahun buku '+S.cfg.tahun+'.</span></div>':'<div class="alert ok">'+ic('alert')+'<span>Neraca seimbang: total aktiva sama dengan total pasiva.</span></div>')+
     '<p class="xs mut">Simpanan Sukarela dan Lebaran dicatat sebagai kewajiban karena anggota dapat menariknya. Pendapatan bunga dihitung saat angsuran dibayar.</p>'+signBlock()+'</section>'+extra;
 }
+/* Neraca Bulanan: 12 bulan dalam satu tabel, mengikuti file NERACA_BULANAN.xlsx (sheet NRC BLN).
+   Sumber angka: kas = saldo Buku Kas Umum, piutang = sisa pokok pinjaman, simpanan = saldo simpanan anggota. */
+function nrcBlnData(E){
+  const tdy=E.today(),o=saldoAwal(),D=[];
+  for(let m=1;m<=12;m++){
+    if(E.mStart(m)>tdy){D.push(null);continue;}
+    let e=E.mEnd(m);if(e>tdy)e=tdy;
+    const n=E.neraca(e),b=E.balances(e).tot;
+    const simp=b.pokok+b.wajib+b.sukarela+b.lebaran;
+    const x={kas:n.aktiva.kas,piutang:n.aktiva.piutang,aktiva:n.aktiva.kas+n.aktiva.piutang,simp,modal:n.pasiva.modal,jasa:n.pasiva.shu,jasaBln:E.pl(E.mStart(m),e).laba};
+    x.pasiva=x.simp+x.modal+x.jasa;
+    x.selisih=Math.round(x.pasiva-x.aktiva);
+    D.push(x);
+  }
+  return {D,o};
+}
+function repNeracaBln(E){
+  const {D,o}=nrcBlnData(E),Y=S.cfg.tahun;
+  const f=k=>D.map(x=>x?x[k]:null);
+  const naik=(k,awal)=>D.map((x,i)=>{if(!x)return null;if(i===0)return x[k]-awal;return D[i-1]?x[k]-D[i-1][k]:null;});
+  const T={cols:[{h:'Uraian',t:'text'}].concat(MON.map(m=>({h:m,t:'rp'}))),rows:[
+    {sec:'I. AKTIVA'},
+    ['A. Saldo Kas'].concat(f('kas')),
+    ['B. Sisa Piutang'].concat(f('piutang')),
+    {r:['JUMLAH AKTIVA'].concat(f('aktiva')),b:true},
+    {sec:'II. PASIVA'},
+    ['A. Simpanan Anggota'].concat(f('simp')),
+    ['B. Modal Awal Koperasi'].concat(f('modal')),
+    ['C. Jasa / SHU Berjalan (kumulatif)'].concat(f('jasa')),
+    {r:['JUMLAH PASIVA'].concat(f('pasiva')),b:true},
+    {r:['SELISIH (Pasiva − Aktiva)'].concat(f('selisih')),b:true},
+    {sec:'PERUBAHAN DARI BULAN SEBELUMNYA'},
+    ['Kenaikan simpanan anggota'].concat(naik('simp',o.simpanan)),
+    ['Kenaikan sisa piutang'].concat(naik('piutang',o.piutang)),
+    ['Jasa / SHU bulan ini'].concat(f('jasaBln'))
+  ]};
+  S.lastCSV={name:'Neraca-Bulanan-'+Y,T};
+  const ada=D.filter(Boolean),last=ada.length?ada[ada.length-1]:null;
+  const bad=D.map((x,i)=>x&&x.selisih!==0?MON[i]:null).filter(Boolean);
+  const jasaTahun=ada.reduce((s,x)=>s+x.jasaBln,0);
+  const cekSelisih=last?Math.round((last.aktiva-last.simp-last.modal)-jasaTahun):0;
+  const cek=last?'<div><div class="led"><span>Jumlah jasa / SHU setahun (total jasa tiap bulan)</span><b>'+rp(jasaTahun)+'</b></div>'+
+    '<div class="led"><span>Aktiva akhir − simpanan akhir − modal awal koperasi</span><b>'+rp(last.aktiva-last.simp-last.modal)+'</b></div>'+
+    '<div class="led"><span><b>Selisih pemeriksaan akhir tahun</b></span><b>'+rp(cekSelisih)+'</b></div></div>':'';
+  const alrt=!last?'<div class="empty">Belum ada data. Neraca bulanan terisi otomatis setelah ada simpanan, pinjaman, atau angsuran.</div>':
+    (bad.length?'<div class="alert bad">'+ic('alert')+'<span>Neraca belum seimbang pada bulan: '+bad.join(', ')+'. Periksa transaksi bertanggal sebelum tahun buku '+Y+' atau saldo awal yang belum lengkap.</span></div>':'<div class="alert ok">'+ic('alert')+'<span>Neraca seimbang setiap bulan: jumlah aktiva sama dengan jumlah pasiva.</span></div>');
+  const rumus='<details class="kasrumus"><summary>Rumus dan alur neraca bulanan</summary><ol class="sm">'+
+    '<li><b>Alur</b>: transaksi harian → Buku Kas Umum bulan itu → Neraca Bulanan. Angka tiap bulan dihitung otomatis sampai akhir bulan (bulan berjalan sampai hari ini). Bulan yang belum berjalan tampil “–”.</li>'+
+    '<li><b>A. Saldo Kas</b> = SALDO Buku Kas Umum akhir bulan = modal awal + simpanan masuk − penarikan simpanan + angsuran (pokok + jasa) − pinjaman yang dicairkan + pendapatan − biaya. Saldo bulan ini menjadi saldo bulan lalu pada bulan berikutnya.</li>'+
+    '<li><b>B. Sisa Piutang</b> = Σ (pokok pinjaman − pokok angsuran yang sudah dibayar) untuk semua pinjaman anggota sampai akhir bulan.</li>'+
+    '<li><b>JUMLAH AKTIVA</b> = Saldo Kas + Sisa Piutang.</li>'+
+    '<li><b>A. Simpanan Anggota</b> = saldo akhir bulan simpanan pokok + wajib + sukarela + lebaran (saldo awal tahun + setoran − penarikan).</li>'+
+    '<li><b>B. Modal Awal Koperasi</b> = modal koperasi di luar simpanan, tetap sepanjang tahun (diisi di Modal Awal). Baris ini ditambahkan supaya kas awal yang berasal dari modal ikut seimbang.</li>'+
+    '<li><b>C. Jasa / SHU Berjalan</b> = pendapatan (jasa pinjaman, jasa bank, administrasi, lain-lain) − biaya, dihitung kumulatif dari Januari sampai akhir bulan.</li>'+
+    '<li><b>JUMLAH PASIVA</b> = Simpanan Anggota + Modal Awal Koperasi + Jasa / SHU Berjalan.</li>'+
+    '<li><b>SELISIH</b> = JUMLAH PASIVA − JUMLAH AKTIVA. Harus 0. Bila tidak 0, ada transaksi atau saldo awal yang belum lengkap.</li>'+
+    '<li><b>Kenaikan simpanan / piutang</b> = nilai bulan ini − nilai bulan sebelumnya. Untuk Januari dibandingkan dengan saldo awal 1 Januari '+Y+'.</li>'+
+    '<li><b>Jasa / SHU bulan ini</b> = pendapatan − biaya khusus bulan itu. Jumlah 12 bulan harus sama dengan Jasa / SHU Berjalan bulan Desember.</li>'+
+    '<li><b>Pemeriksaan akhir tahun</b>: (Aktiva akhir − Simpanan akhir − Modal awal koperasi) harus sama dengan jumlah jasa setahun. Selisihnya harus 0.</li></ol></details>';
+  return '<section class="card"><h3>Neraca Bulanan</h3><p class="mut sm">Tahun '+Y+' · '+esc(S.cfg.nama)+'</p>'+
+    (last?tbl(T).replace('<table>','<table class="nbln">').replace(/<tr class="sec"><td colspan="13">([^<]*)<\/td><\/tr>/g,(x,l)=>'<tr class="sec"><td>'+l+'</td>'+'<td></td>'.repeat(12)+'</tr>'):'')+alrt+(last?'<h3 style="margin-top:6px">Pemeriksaan akhir tahun</h3>'+cek:'')+rumus+signBlock()+'</section>';
+}
+/* Perputaran Modal dan Jasa: 12 bulan dalam satu tabel, mengikuti file PERPUTARAN MODAL DAN JASA.xlsx.
+   A. Modal : MASUK = JUMLAH debet Buku Kas Umum, KELUAR = JUMLAH kredit, SALDO = MASUK - KELUAR. Kolom JUMLAH = posisi Desember.
+   B. Jasa  : BRUTO = jasa pinjaman + jasa bank + administrasi pinjaman + pendapatan lain bulan itu,
+              Administrasi = 14% x Bruto, Netto = Bruto - Administrasi, lalu Netto dibagi 40/30/10/10/10.
+   Persentase ada di PUTARAN di bawah ini; ubah di sini bila AD/ART berubah (jumlah pembagian harus 100). */
+const PUTARAN={adm:14,bagi:[['peminjam','Peminjam',40],['penabung','Penabung',30],['pengurus','Pengurus',10],['rat','Dana RAT',10],['cadangan','Cadangan',10]]};
+function jasaBulan(E,m,e){
+  const pl=E.pl(E.mStart(m),e),bruto=pl.pendapatan,adm=bruto*PUTARAN.adm/100,netto=bruto-adm,x={bruto,adm,netto,biayaRiil:pl.biayaT,selisihAdm:adm-pl.biayaT};
+  PUTARAN.bagi.forEach(b=>{x[b[0]]=netto*b[2]/100;});
+  x.bagiT=PUTARAN.bagi.reduce((s,b)=>s+x[b[0]],0);
+  return x;
+}
+function putaranData(E){
+  const tdy=E.today(),D=[];
+  for(let m=1;m<=12;m++){
+    if(E.mStart(m)>tdy){D.push(null);continue;}
+    let e=E.mEnd(m);if(e>tdy)e=tdy;
+    const K=kasUmum(E,m,e),lalu=K.deb[0][1];
+    const x=Object.assign({masuk:K.jd,keluar:K.jk,saldo:K.jd-K.jk,lalu,terima:K.jd-lalu,kas:K.neraca},jasaBulan(E,m,e));
+    D.push(x);
+  }
+  return D;
+}
+function repPutaran(E){
+  const D=putaranData(E),Y=S.cfg.tahun,ada=D.filter(Boolean),first=ada[0],last=ada[ada.length-1];
+  const f=k=>D.map(x=>x?x[k]:null);
+  const sum=k=>ada.reduce((s,x)=>s+x[k],0);
+  const pos=k=>last[k];
+  const pa=PUTARAN.adm,pn=100-pa;
+  const T={cols:[{h:'Uraian',t:'text'}].concat(MON.map(m=>({h:m,t:'rp'})),[{h:'Jumlah',t:'rp'}]),rows:[
+    {sec:'A. PERPUTARAN MODAL (dari Buku Kas Umum)'},
+    ['1. MASUK (jumlah debet)'].concat(f('masuk'),[pos('masuk')]),
+    ['2. KELUAR (jumlah kredit)'].concat(f('keluar'),[pos('keluar')]),
+    {r:['3. SALDO (Masuk − Keluar)'].concat(f('saldo'),[pos('saldo')]),b:true},
+    {sec:'Rincian arus kas'},
+    ['Saldo bulan lalu (Januari: saldo awal tahun)'].concat(f('lalu'),[first.lalu]),
+    ['Penerimaan bulan ini (Masuk − saldo bulan lalu)'].concat(f('terima'),[sum('terima')]),
+    ['Pengeluaran bulan ini (= Keluar)'].concat(f('keluar'),[sum('keluar')]),
+    {r:['Saldo akhir bulan'].concat(f('saldo'),[pos('saldo')]),b:true},
+    {sec:'B. PERPUTARAN JASA (SHU)'},
+    ['1. PENDAPATAN BRUTO (100%)'].concat(f('bruto'),[sum('bruto')]),
+    ['2. Administrasi ('+pa+'% dari bruto)'].concat(f('adm'),[sum('adm')]),
+    ['   Pembanding: biaya usaha riil tercatat'].concat(f('biayaRiil'),[sum('biayaRiil')]),
+    ['   Selisih alokasi administrasi − biaya riil'].concat(f('selisihAdm'),[sum('selisihAdm')]),
+    {r:['3. Netto ('+pn+'% dari bruto)'].concat(f('netto'),[sum('netto')]),b:true}
+  ]};
+  PUTARAN.bagi.forEach((b,i)=>T.rows.push([(4+i)+'. '+b[1]+' ('+b[2]+'% dari netto)'].concat(f(b[0]),[sum(b[0])])));
+  T.rows.push({r:['Jumlah pembagian (4 sampai '+(3+PUTARAN.bagi.length)+')'].concat(f('bagiT'),[sum('bagiT')]),b:true});
+  S.lastCSV={name:'Perputaran-Modal-dan-Jasa-'+Y,T};
+  const kosong=!ada.some(x=>x.masuk||x.keluar||x.bruto);
+  const bedaKas=D.map((x,i)=>x&&Math.round(x.saldo)!==Math.round(x.kas)?MON[i]:null).filter(Boolean);
+  const cekKas=Math.round(first.lalu+sum('terima')-sum('keluar')-last.saldo);
+  const cekJasa=Math.round(sum('bagiT')-sum('netto'));
+  const ok=bedaKas.length===0&&cekKas===0&&cekJasa===0;
+  const alrt=kosong?'<div class="empty">Belum ada data. Tabel terisi otomatis setelah ada simpanan, angsuran, pinjaman, atau pendapatan dan biaya yang dicatat.</div>':
+    (ok?'<div class="alert ok">'+ic('alert')+'<span>Pemeriksaan lolos: saldo kas sama dengan Kas di Neraca, arus kas setahun cocok, dan pembagian jasa sama dengan netto.</span></div>':
+    '<div class="alert bad">'+ic('alert')+'<span>'+(bedaKas.length?'Saldo kas berbeda dari Kas di Neraca pada bulan: '+bedaKas.join(', ')+'. ':'')+(cekKas!==0?'Arus kas setahun selisih '+rp(cekKas)+'. ':'')+(cekJasa!==0?'Pembagian jasa selisih '+rp(cekJasa)+' dari netto. ':'')+'Periksa transaksi bertanggal di luar tahun buku '+Y+'.</span></div>');
+  const cek='<div><div class="led"><span>Saldo awal tahun + penerimaan − pengeluaran</span><b>'+rp(first.lalu+sum('terima')-sum('keluar'))+'</b></div>'+
+    '<div class="led"><span>Saldo akhir ('+MON[D.lastIndexOf(last)]+')</span><b>'+rp(last.saldo)+'</b></div>'+
+    '<div class="led"><span><b>Selisih arus kas</b> (harus 0)</span><b>'+rp(cekKas)+'</b></div>'+
+    '<div class="led"><span><b>Selisih pembagian jasa dari netto</b> (harus 0)</span><b>'+rp(cekJasa)+'</b></div></div>';
+  const rumus='<details class="kasrumus"><summary>Rumus dan alur perputaran modal dan jasa</summary><ol class="sm">'+
+    '<li><b>Alur</b>: transaksi harian → Buku Kas Umum bulan itu → baris MASUK, KELUAR, SALDO. Pendapatan bulan itu → Bruto → Administrasi → Netto → pembagian jasa. Bulan yang belum berjalan tampil “–”.</li>'+
+    '<li><b>MASUK</b> = JUMLAH debet Buku Kas Umum bulan itu (sudah termasuk saldo bulan lalu, simpanan, angsuran pokok + jasa, jasa bank, tutupan, pendapatan lain).</li>'+
+    '<li><b>KELUAR</b> = JUMLAH kredit Buku Kas Umum bulan itu (pinjaman baru, penarikan simpanan, biaya kegiatan).</li>'+
+    '<li><b>SALDO</b> = MASUK − KELUAR. SALDO bulan ini menjadi “saldo bulan lalu” di MASUK bulan berikutnya, sehingga modal berputar dari bulan ke bulan dan harus sama dengan Kas di Neraca.</li>'+
+    '<li><b>Kolom JUMLAH</b> untuk Masuk, Keluar, dan Saldo = angka bulan terakhir yang berjalan (posisi kumulatif, sama seperti file Excel). Pada Rincian arus kas, JUMLAH = total 12 bulan.</li>'+
+    '<li><b>Penerimaan bulan ini</b> = MASUK − saldo bulan lalu. Pemeriksaan: saldo awal tahun + Σ penerimaan − Σ pengeluaran = saldo akhir.</li>'+
+    '<li><b>PENDAPATAN BRUTO</b> = bunga angsuran pinjaman + jasa bank + administrasi pinjaman + pendapatan lain pada bulan itu. Biaya tidak dikurangkan di sini.</li>'+
+    '<li><b>Administrasi</b> = Bruto × '+pa+'%. Ini alokasi, bukan biaya riil. Dua baris pembanding menunjukkan biaya usaha yang benar-benar dicatat dan selisihnya; selisih positif berarti alokasi lebih besar dari biaya dan sebaiknya dikembalikan ke cadangan atau SHU.</li>'+
+    '<li><b>Netto</b> = Bruto − Administrasi.</li>'+
+    '<li><b>Pembagian</b> = Netto × persentase masing-masing: '+PUTARAN.bagi.map(b=>b[1]+' '+b[2]+'%').join(', ')+'. Jumlahnya harus sama dengan Netto.</li>'+
+    '<li><b>JUMLAH</b> baris jasa = Σ Januari sampai Desember.</li></ol>'+
+    '<p class="xs mut">Pembagian ini dihitung bulanan dari pendapatan bruto, sesuai file Excel koperasi. Angka resmi SHU untuk Rapat Anggota adalah laporan SHU (laba bersih setelah biaya), jadi laporan ini bersifat pedoman bulanan. Persentase diatur pada konstanta PUTARAN di kode.</p></details>';
+  return '<section class="card"><h3>Perputaran Modal dan Jasa</h3><p class="mut sm">Tahun '+Y+' · '+esc(S.cfg.nama)+'</p>'+
+    tbl(T).replace('<table>','<table class="nbln">').replace(/<tr class="sec"><td colspan="14">([^<]*)<\/td><\/tr>/g,(x,l)=>'<tr class="sec"><td>'+l+'</td>'+'<td></td>'.repeat(13)+'</tr>')+
+    alrt+'<h3 style="margin-top:6px">Pemeriksaan arus kas dan jasa</h3>'+cek+rumus+signBlock()+'</section>';
+}
+/* Perhitungan Jasa per anggota, mengikuti file PERHITUNGAN JASA.xlsx (sheet SIMPI dan JASA).
+   Kolam jasa bulan itu = hasil Perputaran Modal dan Jasa (Peminjam 40% dan Penabung 30% dari netto).
+   Jasa Peminjam anggota = bunga yang dibayar anggota / total bunga semua anggota x kolam Peminjam.
+   Jasa Penabung anggota = saldo simpanan anggota akhir bulan / total saldo semua anggota x kolam Penabung.
+   JASA (gabungan) = Peminjam + Penabung; JML = jumlah Januari sampai Desember. */
+const JASA_TIPE=['pokok','wajib','sukarela'];
+function jasaData(E){
+  const tdy=E.today(),ids={},M=[];
+  S.anggota.forEach(a=>{ids[a.id]=0;});
+  for(let m=1;m<=12;m++){
+    if(E.mStart(m)>tdy){M.push(null);continue;}
+    let e=E.mEnd(m);if(e>tdy)e=tdy;
+    const j=jasaBulan(E,m,e),per=E.balances(e).per,by=E.pl(E.mStart(m),e).byA;
+    const rows={};let tb=0,tp=0;
+    Object.keys(ids).forEach(id=>{
+      const x=per[id]||{},basis=Math.max(0,JASA_TIPE.reduce((s,k)=>s+(x[k]||0),0)),bunga=by[id]||0;
+      rows[id]={basis,bunga};tb+=basis;tp+=bunga;
+    });
+    let dibagi=0;
+    Object.keys(rows).forEach(id=>{
+      const r=rows[id];
+      r.jp=tp>0?r.bunga/tp*j.peminjam:0;
+      r.js=tb>0?r.basis/tb*j.penabung:0;
+      r.tot=r.jp+r.js;dibagi+=r.tot;
+      if(r.basis>0||r.bunga>0)ids[id]=1;
+    });
+    M.push({m,j,rows,tb,tp,dibagi,kolam:j.peminjam+j.penabung});
+  }
+  const list=S.anggota.filter(a=>a.aktif!==false||ids[a.id]).sort(byNama);
+  return {M,list};
+}
+function repJasa(E,m){
+  const {M,list}=jasaData(E),Y=S.cfg.tahun,x=M[m-1];
+  const vis=mine(list,a=>a.id);
+  const P=PUTARAN.bagi.find(b=>b[0]==='peminjam')[2],N=PUTARAN.bagi.find(b=>b[0]==='penabung')[2];
+  const ada=M.filter(Boolean);
+  let out='';
+  // 1. alur bulan terpilih
+  if(!x)out+='<section class="card"><h3>Perhitungan Jasa</h3><div class="empty">Bulan '+MONTHS[m-1]+' belum berjalan.</div></section>';
+  else{
+    const T1={cols:[{h:'Anggota',t:'text'},{h:'Bunga dibayar',t:'rp'},{h:'Jasa Peminjam',t:'rp'},{h:'Saldo simpanan',t:'rp'},{h:'Jasa Penabung',t:'rp'},{h:'Total jasa',t:'rp'}],rows:[]};
+    vis.forEach(a=>{const r=x.rows[a.id];T1.rows.push([a.nama,r.bunga,r.jp,r.basis,r.js,r.tot]);});
+    const all=list.map(a=>x.rows[a.id]),sm=k=>all.reduce((s,r)=>s+r[k],0);
+    T1.rows.push({r:['Jumlah seluruh anggota',sm('bunga'),sm('jp'),sm('basis'),sm('js'),sm('tot')],b:true});
+    const tarifP=x.tp>0?x.j.peminjam/x.tp:0,tarifN=x.tb>0?x.j.penabung/x.tb*100:0;
+    const sisa=Math.round(x.kolam-x.dibagi);
+    out+='<section class="card"><h3>Perhitungan Jasa</h3>'+laporanHead(m)+
+      '<div><div class="led"><span>1. Pendapatan bruto bulan ini</span><b>'+rp(x.j.bruto)+'</b></div>'+
+      '<div class="led"><span>2. Administrasi ('+PUTARAN.adm+'%)</span><b>'+rp(x.j.adm)+'</b></div>'+
+      '<div class="led"><span>3. Netto</span><b>'+rp(x.j.netto)+'</b></div>'+
+      '<div class="led"><span>4. Kolam jasa Peminjam ('+P+'% dari netto)</span><b>'+rp(x.j.peminjam)+'</b></div>'+
+      '<div class="led"><span>5. Kolam jasa Penabung ('+N+'% dari netto)</span><b>'+rp(x.j.penabung)+'</b></div>'+
+      '<div class="led"><span>6. Total bunga dibayar semua anggota</span><b>'+rp(x.tp)+'</b></div>'+
+      '<div class="led"><span>7. Total saldo simpanan semua anggota</span><b>'+rp(x.tb)+'</b></div>'+
+      '<div class="led"><span>Jasa per Rp 1 bunga (4 ÷ 6)</span><b>'+nf1.format(Math.round(tarifP*100)/100)+'</b></div>'+
+      '<div class="led"><span>Jasa per saldo simpanan (5 ÷ 7)</span><b>'+nf1.format(Math.round(tarifN*100)/100)+'%</b></div></div>'+
+      '<h3 style="margin-top:6px">Jasa per anggota, '+MONTHS[m-1]+'</h3>'+tbl(T1)+
+      (S.isAdmin?'':'<p class="xs mut">Anda hanya melihat baris Anda sendiri. Jumlah di bawah adalah total seluruh anggota.</p>')+
+      (sisa!==0?'<div class="alert">'+ic('alert')+'<span>Kolam jasa belum terbagi '+rp(sisa)+'. '+(x.tp<=0&&x.j.peminjam>0?'Belum ada bunga dibayar anggota bulan ini, jadi bagian Peminjam belum bisa dibagi. ':'')+(x.tb<=0&&x.j.penabung>0?'Belum ada saldo simpanan, jadi bagian Penabung belum bisa dibagi.':'')+'</span></div>':'<div class="alert ok">'+ic('alert')+'<span>Seluruh kolam jasa bulan ini terbagi habis kepada anggota.</span></div>')+'</section>';
+  }
+  // 2. rekap tahunan (sheet JASA)
+  const T2={cols:[{h:'Anggota',t:'text'}].concat(MON.map(k=>({h:k,t:'rp'})),[{h:'JML',t:'rp'}]),rows:[]};
+  const cell=(id,k)=>M.map(z=>z?z.rows[id][k]:null);
+  vis.forEach(a=>{const v=cell(a.id,'tot');T2.rows.push([a.nama].concat(v,[v.reduce((s,q)=>s+(q||0),0)]));});
+  const tm=M.map(z=>z?z.dibagi:null);
+  T2.rows.push({r:['Jumlah seluruh anggota'].concat(tm,[tm.reduce((s,q)=>s+(q||0),0)]),b:true});
+  const tk=M.map(z=>z?z.kolam:null),tkS=tk.reduce((s,q)=>s+(q||0),0);
+  T2.rows.push({r:['Kolam jasa (Peminjam + Penabung)'].concat(tk,[tkS]),b:true});
+  S.lastCSV={name:'Perhitungan-Jasa-'+Y,T:T2};
+  const sisaT=Math.round(tkS-tm.reduce((s,q)=>s+(q||0),0));
+  const rumus='<details class="kasrumus"><summary>Rumus dan alur perhitungan jasa</summary><ol class="sm">'+
+    '<li><b>Alur</b>: transaksi → Pendapatan bruto bulan itu → Administrasi → Netto → kolam jasa Peminjam dan Penabung → dibagi ke tiap anggota → direkap setahun.</li>'+
+    '<li><b>Pendapatan bruto</b> = bunga angsuran + jasa bank + administrasi pinjaman + pendapatan lain bulan itu.</li>'+
+    '<li><b>Administrasi</b> = Bruto × '+PUTARAN.adm+'%. <b>Netto</b> = Bruto − Administrasi.</li>'+
+    '<li><b>Kolam Peminjam</b> = Netto × '+P+'%. <b>Kolam Penabung</b> = Netto × '+N+'%. (Sisa netto untuk Pengurus, Dana RAT, dan Cadangan, lihat Putaran Modal dan Jasa.)</li>'+
+    '<li><b>Jasa Peminjam anggota</b> = bunga yang dibayar anggota bulan itu ÷ total bunga semua anggota bulan itu × Kolam Peminjam.</li>'+
+    '<li><b>Jasa Penabung anggota</b> = saldo simpanan (pokok + wajib + sukarela) anggota akhir bulan ÷ total saldo semua anggota × Kolam Penabung. Simpanan Lebaran tidak ikut.</li>'+
+    '<li><b>Total jasa anggota</b> = Jasa Peminjam + Jasa Penabung (sheet JASA). <b>JML</b> = Σ Januari sampai Desember.</li>'+
+    '<li><b>Pemeriksaan</b>: jumlah jasa semua anggota harus sama dengan kolam jasa. Bila tidak, ada bagian yang belum terbagi karena bulan itu tidak ada bunga dibayar atau tidak ada saldo simpanan.</li></ol>'+
+    '<p class="xs mut">Pembagian ini bulanan dan memakai pendapatan bruto, sesuai file Excel koperasi. Laporan SHU akhir tahun memakai laba bersih setahun, jadi angkanya bisa berbeda.</p></details>';
+  out+='<section class="card"><h3>Rekap jasa per anggota, tahun '+Y+'</h3><p class="mut sm">Setiap bulan = jasa Peminjam + Penabung. '+esc(S.cfg.nama)+'</p>'+
+    (ada.length?tbl(T2).replace('<table>','<table class="nbln">'):'<div class="empty">Belum ada data.</div>')+
+    (ada.length&&sisaT!==0?'<p class="xs mut">Selisih kolam jasa dan jumlah terbagi setahun: '+rp(sisaT)+'.</p>':'')+rumus+signBlock()+'</section>';
+  return out;
+}
 function repLR(E,m,asOf){
   const mo=E.pl(E.mStart(m),asOf),yt=E.pl(E.mStart(1),asOf);
   const cats=(a,b)=>Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
@@ -1815,7 +2228,7 @@ function repSHU(E,m,asOf){
   const A={cols:[{h:'Pembagian SHU',t:'text'},{h:'Bagian',t:'pct'},{h:'Jumlah',t:'rp'}],rows:Object.keys(SHU_LBL).map(k=>[SHU_LBL[k],S.cfg.shu[k],s.alok[k]])};
   A.rows.push({r:['Total dibagi',Object.keys(S.cfg.shu).reduce((a,k)=>a+S.cfg.shu[k],0),s.pool],b:true});
   const rows=mine(s.rows,w=>w.a.id).sort((x,y)=>byNama(x.a,y.a));
-  const T={cols:[{h:'Nama',t:'text'},{h:'Dasar simpanan',t:'rp'},{h:'Bunga dibayar',t:'rp'},{h:'SHU simpanan',t:'rp'},{h:'SHU pinjaman',t:'rp'},{h:'Total SHU',t:'rp'}],rows:rows.map(w=>[w.a.nama,w.basis,w.bunga,w.js,w.jp,w.total])};
+  const T={cols:[{h:'Nama',t:'text'},{h:'Rata-rata saldo',t:'rp'},{h:'Bunga dibayar',t:'rp'},{h:'SHU simpanan',t:'rp'},{h:'SHU pinjaman',t:'rp'},{h:'Total SHU',t:'rp'}],rows:rows.map(w=>[w.a.nama,w.basis,w.bunga,w.js,w.jp,w.total])};
   const all=s.rows;
   T.rows.push({r:['Jumlah seluruh anggota',all.reduce((a,w)=>a+w.basis,0),all.reduce((a,w)=>a+w.bunga,0),all.reduce((a,w)=>a+w.js,0),all.reduce((a,w)=>a+w.jp,0),all.reduce((a,w)=>a+w.total,0)],b:true});
   S.lastCSV={name:'SHU-'+MON[m-1]+'-'+S.cfg.tahun,T};
@@ -1824,7 +2237,7 @@ function repSHU(E,m,asOf){
     '<div><div class="led"><span>SHU / laba bersih tahun berjalan</span><b>'+rp(s.laba)+'</b></div></div>'+
     (s.laba<=0?'<div class="alert bad">'+ic('alert')+'<span>Belum ada SHU yang bisa dibagikan karena hasil usaha nol atau rugi.</span></div>':'')+
     tbl(A)+'<h3 style="margin-top:6px">SHU per anggota</h3>'+tbl(T)+
-    '<p class="xs mut">Jasa simpanan dibagi menurut saldo simpanan pokok + wajib + sukarela. Jasa pinjaman dibagi menurut bunga yang dibayar anggota. Simpanan Lebaran tidak ikut dihitung. Persentase bisa diubah di Pengaturan sesuai AD/ART. Angka final ditetapkan Rapat Anggota Tahunan.</p>'+signBlock()+'</section>';
+    '<p class="xs mut">Jasa simpanan dibagi menurut rata-rata saldo akhir bulan (Januari sampai bulan ini) simpanan pokok + wajib + sukarela, jadi setoran yang masuk belakangan mendapat bagian sesuai lamanya mengendap. Jasa pinjaman dibagi menurut bunga yang dibayar anggota. Simpanan Lebaran tidak ikut dihitung. Persentase bisa diubah di Pengaturan sesuai AD/ART. Angka final ditetapkan Rapat Anggota Tahunan.</p>'+signBlock()+'</section>';
 }
 function repSehat(E,m,asOf){
   const h=E.health(asOf);
@@ -1865,7 +2278,7 @@ function viewAtur(E){
     '<section class="card"><h3>Data dan cadangan</h3><button class="btn" data-act="backup">'+ic('down',20)+'Unduh cadangan semua data (JSON)</button>'+
     (S.anggota.length===0?'<button class="btn" data-act="demo">Isi dengan data percobaan</button>':'')+
     (dem?'<div class="alert">'+ic('alert')+'<span>Data percobaan masih ada. Hapus sebelum memasukkan data asli koperasi. Anggota contoh belum punya akun masuk.<br><button class="btn sm danger" data-act="deldemo">Hapus data percobaan</button></span></div>':'')+'</section>'+
-    akunCard()+aksesCard()+'<section class="card"><h3>Cara kerja akses</h3><div class="sm"><p>Semua pengguna masuk dengan <b>nama pengguna dan kata sandi</b> lewat Firebase Authentication. Akun Pengurus bisa mencatat dan mengubah data. Akun anggota hanya bisa melihat.</p><p style="margin-top:8px">Hak akses dijaga oleh <b>aturan keamanan Firestore</b> (berkas firestore.rules), bukan hanya oleh tampilan aplikasi. Anggota dapat mengubah kata sandinya sendiri di menu Akun Saya.</p><p class="mut" style="margin-top:8px">Unduh cadangan data secara berkala dengan tombol di atas.</p></div></section>';
+    akunCard()+aksesCard()+tutupCard()+batalCard()+'<section class="card"><h3>Cara kerja akses</h3><div class="sm"><p>Semua pengguna masuk dengan <b>nama pengguna dan kata sandi</b> lewat Firebase Authentication. Akun Pengurus bisa mencatat dan mengubah data. Akun anggota hanya bisa melihat.</p><p style="margin-top:8px">Hak akses dijaga oleh <b>aturan keamanan Firestore</b> (berkas firestore.rules), bukan hanya oleh tampilan aplikasi. Anggota dapat mengubah kata sandinya sendiri di menu Akun Saya.</p><p class="mut" style="margin-top:8px">Unduh cadangan data secara berkala dengan tombol di atas.</p></div></section>';
 }
 
 /* ================= Aksi, form, interaksi ================= */
@@ -1884,7 +2297,11 @@ const ACT={
   setor(t){S.tab='transaksi';S.sub='simpanan';S.pre=t.dataset.id;S.detail=null;renderNow();window.scrollTo(0,0);},
   bulkgo(){S.tab='transaksi';S.sub='simpanan';S.bulk=null;renderNow();setTimeout(()=>{const f=document.querySelector('form[data-form="bulk"]');if(f)f.scrollIntoView({behavior:'smooth',block:'start'});},50);},
   bulkall(t){const f=t.closest('form');f.querySelectorAll('.brow').forEach(r=>{const c=r.querySelector('input[type=checkbox]');if(!c.disabled)c.checked=true;});},
-  logout(){S.me=null;S.mode=null;S.adminId=null;S.prevAdmin=false;S.detail=null;S.edit=null;S.tab='beranda';if(S.auth)S.auth.signOut();renderNow();window.scrollTo(0,0);},
+  async logout(){
+    detachData();resetData();S.me=null;S.mode=null;S.adminId=null;S.canAdmin=false;S.prevAdmin=false;S.detail=null;S.edit=null;S.tab='beranda';S.dataAwal=null;
+    try{await S.auth.signOut();await S.db.terminate();await S.db.clearPersistence();}catch(e){console.error(e);}
+    location.reload();
+  },
   preview(t){S.prevAdmin=true;S.mode='anggota';S.me=t.dataset.id;S.tab='akun';S.detail=null;S.edit=null;renderNow();window.scrollTo(0,0);},
   endprev(){const id=S.me;S.prevAdmin=false;S.mode='admin';S.me=null;S.tab='anggota';S.detail=id;renderNow();window.scrollTo(0,0);},
   akunnew(){akunForm(null);},
@@ -1943,14 +2360,16 @@ const ACT={
   sacsv(){closeModal();saCsv();},
   sapdf(){saPrint();},
   saprintgo(){window.print();},
-  awalanggota(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');const res=buildImport(parseCSV(AWAL_ANGGOTA_CSV));if(res.err)return toast(res.err,'bad');impPreview(res,'Data bawaan: 55 anggota 2026');},
-  awalsaldo(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');if(!S.anggota.length)return toast('Muat 55 anggota dulu (langkah 1).','bad');saFile({text:async()=>AWAL_SALDO_CSV});},
+  awalfile(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');pilihDataAwal();},
+  awalanggota(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');if(!S.dataAwal)return toast('Pilih berkas data awal dulu.','bad');const res=buildImport(parseCSV(S.dataAwal.anggota));if(res.err)return toast(res.err,'bad');impPreview(res,'Data bawaan: 55 anggota 2026');},
+  awalsaldo(){if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');if(!S.anggota.length)return toast('Muat 55 anggota dulu (langkah 1).','bad');if(!S.dataAwal)return toast('Pilih berkas data awal dulu.','bad');saFile({text:async()=>S.dataAwal.saldo});},
   awalpinjam(){
     if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
+    if(!S.dataAwal)return toast('Pilih berkas data awal dulu.','bad');
     if(!S.anggota.length)return toast('Muat 55 anggota dulu (langkah 1).','bad');
     const byNo=new Map(S.anggota.map(a=>[String(a.no||'').trim(),a]));
     const ok=[],miss=new Set();
-    AWAL_PINJAMAN.forEach(r=>{const a=byNo.get(String(r[0]));if(a)ok.push(r);else miss.add(r[0]);});
+    S.dataAwal.pinjaman.forEach(r=>{const a=byNo.get(String(r[0]));if(a)ok.push(r);else miss.add(r[0]);});
     const total=ok.reduce((q,r)=>q+r[2],0),orang=new Set(ok.map(r=>r[0])).size;
     const lain=S.pinjaman.filter(x=>x.awal&&!String(x.id||'').startsWith('awalpj-'));
     const lainT=lain.reduce((q,x)=>q+x.pokok,0);
@@ -1997,10 +2416,25 @@ const ACT={
   mok(){const f=askFn;closeModal();askFn=null;if(f)f();},
   csv(){const c=S.lastCSV;if(c)saveFile(c.name+'.csv',toCSV(c.T));},
   delrec(t){const col=t.dataset.col,id=t.dataset.id;
-    const warn=col==='pinjaman'&&S.angsuran.some(a=>a.pinjamanId===id)?' Angsuran pinjaman ini ikut dihapus.':'';
-    ask({title:'Hapus catatan ini?',text:'Catatan akan dihapus permanen dan saldo dihitung ulang.'+warn},'Hapus',async()=>{
-      if(col==='pinjaman'){await pool(S.angsuran.filter(a=>a.pinjamanId===id),a=>S.db.collection('angsuran').doc(a.id).delete(),4);}
-      if(await del(col,id))toast('Catatan dihapus');},true);},
+    const rec=(S[col]||[]).find(x=>x.id===id);
+    if(rec&&terkunci(rec.tgl))return toastKunci();
+    const warn=col==='pinjaman'&&S.angsuran.some(a=>a.pinjamanId===id)?' Angsuran pinjaman ini ikut dibatalkan.':'';
+    openModal('<h3>Batalkan catatan ini?</h3><p class="mut sm">Catatan tidak dihapus. Ia ditandai batal beserta alasan, nama pencatat, dan waktu, lalu tidak dihitung di saldo dan laporan.'+esc(warn)+'</p><div class="f"><label for="bt_a">Alasan pembatalan</label><textarea id="bt_a" rows="3" placeholder="Contoh: salah input jumlah, ganda, salah anggota"></textarea></div><div class="row2"><button type="button" class="btn" data-act="mclose">Kembali</button><button type="button" class="btn danger" data-act="batalok" data-col="'+esc(col)+'" data-id="'+esc(id)+'">Batalkan catatan</button></div>');},
+  async batalok(t){
+    const col=t.dataset.col,id=t.dataset.id,el=document.getElementById('bt_a'),al=el?String(el.value||'').trim():'';
+    if(al.length<5)return toast('Isi alasan pembatalan, minimal 5 huruf','bad');
+    const rec=(S[col]||[]).find(x=>x.id===id);
+    if(rec&&terkunci(rec.tgl))return toastKunci();
+    closeModal();
+    if(await voidRec(col,id,al))toast('Catatan dibatalkan dan tercatat di jejak audit');
+  },
+  async tutup(){
+    if(!myJab())return toast('Hanya Ketua atau Bendahara yang boleh menutup buku.','bad');
+    const el=document.getElementById('tb_m'),n=el?parseInt(el.value,10):0;
+    if(!(n>=0&&n<=12))return;
+    const ak=S.akun.find(x=>x.id===S.adminId)||{};
+    if(await saveCfg({tutupBulan:n,tutupOleh:ak.nama||'',tutupWaktu:new Date().toISOString()})){toast(n?'Buku ditutup sampai '+MONTHS[n-1]+' '+S.cfg.tahun:'Tutup buku dibuka kembali');renderNow();}
+  },
   delm(t){const id=t.dataset.id;
     const has=S.simpanan.some(x=>x.anggotaId===id)||S.pinjaman.some(x=>x.anggotaId===id)||S.angsuran.some(x=>x.anggotaId===id);
     if(has){ask({title:'Anggota punya riwayat',text:'Menghapus anggota yang punya transaksi akan merusak laporan. Sebaiknya ubah statusnya menjadi tidak aktif lewat “Ubah data”.'},'Ubah data',()=>{S.edit=id;renderNow();});return;}
@@ -2231,6 +2665,7 @@ const FORM={
     if(!items.length)return toast('Tidak ada anggota yang dicentang atau jumlahnya kosong','bad');
     if(!tgl)return toast('Isi tanggal','bad');
     if(!tgl.startsWith(S.cfg.tahun+'-'+pad(bk.bulan)+'-'))return toast('Tanggal harus di bulan yang dipilih','bad');
+    if(terkunci(tgl))return toastKunci();
     let n=0,sum=0;
     const r=await pool(items,async it=>{const x=await postPengurus(it.id,bk.bulan,[{col:'simpanan',key:bk.jenis,amt:it.amt,data:{anggotaId:it.id,tipe:bk.jenis,jenis:'setor',jumlah:it.amt,tgl,ket:'Setoran '+MONTHS[bk.bulan-1]}}]);n+=x.n;sum+=x.sum;},4);
     toast(r.bad?n+' tersimpan, '+r.bad+' gagal. Periksa daftar lalu ulangi yang gagal.':n+' setoran '+TIPE[bk.jenis]+' tersimpan ('+rp(sum)+')',r.bad?'bad':'');
@@ -2265,6 +2700,7 @@ const FORM={
     if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
     const aid=f.dataset.id,Y=S.cfg.tahun,recs=saRecs(aid),baru={};
     if(!S.anggota.some(a=>a.id===aid))return toast('Anggota tidak ditemukan.','bad');
+    if(terkunci(Y+'-01-01'))return toastKunci();
     const saldo=engine(S).balances('9999-12-31').per[aid]||{};
     for(const k of SA_COL){
       baru[k]=val(f.elements[k].value);
@@ -2283,6 +2719,7 @@ const FORM={
   },
   async kasawal(f){
     if(!myJab())return;
+    if(terkunci(S.cfg.tahun+'-01-01'))return toastKunci();
     const a=saldoAwal(),kas=val(new FormData(f).get('kas')),modal=kas+a.piutang-a.simpanan;
     if(modal<0)return toast('Kas + piutang kurang '+rp(-modal)+' dari simpanan awal. Periksa data, atau ada kerugian lalu yang perlu dibahas pengurus.','bad');
     if(await saveCfg({modalAwal:modal,modalTgl:S.cfg.tahun+'-01-01'})){toast('Modal awal menjadi '+rp(modal));renderNow();}
@@ -2542,15 +2979,22 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal').firstCh
 /* ---------- Sambungan data (Firebase) ---------- */
 let unsubs=[];
 function detachData(){unsubs.forEach(f=>{try{f();}catch(e){}});unsubs=[];}
-function resetData(){COLS.forEach(c=>{S[c]=[];});S.kred={};S.kredErr=false;S.showPw=null;S.loaded={};S.ready=false;S.slow=false;S.cfg=JSON.parse(JSON.stringify(DEF));}
+function resetData(){S.batal={};COLS.forEach(c=>{S[c]=[];});S.kred={};S.kredErr=false;S.showPw=null;S.loaded={};S.ready=false;S.slow=false;S.cfg=JSON.parse(JSON.stringify(DEF));}
 function checkReady(){if(!S.ready&&COLS.concat(['config']).every(c=>S.loaded[c])){S.ready=true;S.slow=false;}}
 function attachData(){
   const db=S.db;
   COLS.forEach(c=>{
     if(c==='akun'&&!S.canAdmin){S.loaded.akun=true;return;}
-    const ref=(c==='setoran'&&!S.canAdmin)?db.collection(c).where('anggotaId','==',S.me||'-'):db.collection(c);
+    let ref=db.collection(c);
+    if(!S.canAdmin){
+      /* Anggota: hanya data milik sendiri. Kas Lain (usaha) khusus pengurus. */
+      if(c==='usaha'){S.loaded.usaha=true;return;}
+      ref=c==='anggota'?ref.doc(S.me||'-'):ref.where('anggotaId','==',S.me||'-');
+    }
     unsubs.push(ref.onSnapshot(snap=>{
-      S[c]=snap.docs.map(d=>Object.assign({id:d.id},d.data()));
+      let rows=(snap.docs||(snap.exists?[snap]:[])).map(d=>Object.assign({id:d.id},d.data()));
+      if(AUDIT_COLS.includes(c)){S.batal=S.batal||{};S.batal[c]=rows.filter(x=>x.batal);rows=rows.filter(x=>!x.batal);}
+      S[c]=rows;
       if(c==='anggota')S[c].sort(byNama);
       if(c==='setoran')S.setoranErr=false;
       S.loaded[c]=true;checkReady();scheduleRender();
@@ -2594,6 +3038,8 @@ async function init(){
   try{
     firebase.initializeApp(c);
     S.auth=firebase.auth();S.db=firebase.firestore();
+    /* Sekali saja: buang simpanan offline lama yang masih berisi data semua anggota. */
+    if(ls.get('ksp_cache')!=='2'){try{await S.db.clearPersistence();ls.set('ksp_cache','2');}catch(e){}}
     try{await S.db.enablePersistence({synchronizeTabs:true});}catch(e){}
   }catch(e){console.error(e);S.dbState='none';renderNow();return;}
   S.dbState='ok';
