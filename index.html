@@ -1203,7 +1203,7 @@ function viewTransaksi(E){
       '<label class="chk"><input type="checkbox" name="awal">Pinjaman saldo awal (sisa dari tahun lalu)</label><p class="xs mut">Jika dicentang: isi sisa pokok, sisa bulan angsuran, dan tanggal 1 Januari.</p>'+
       '<div class="alert ok" id="p_pv" style="display:none"></div>'+
       '<button class="btn primary block">Cairkan pinjaman</button></form>';
-    out+=uploadPinjamanCard();
+    out+=uploadPinjamanCard()+uploadAngsuranCard(E);
     const L=E.loans(E.today()).slice();
     out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman terakhir</h3></div>'+histRows(L,l=>'<div class="li"><div class="tx"><b>'+esc(nm(l.anggotaId))+'</b><span class="xs mut">'+fmtDate(l.tgl)+' · '+l.tenor+' bulan · bunga '+nf1.format(l.bunga)+'% · '+pillText(l.status)+'</span></div><div class="am">'+rp(l.pokok)+'</div>'+delBtn('pinjaman',l.id)+'</div>')+'</section>';
   }
@@ -1259,13 +1259,37 @@ function uploadCard(E){
   if(!S.upl)S.upl={bulan:+E.today().slice(5,7)};
   const st=E.mStart(S.upl.bulan),en=E.mEnd(S.upl.bulan),tdy=todayISO();
   const tglDef=en<tdy||st>tdy?en:tdy;
-  return '<section class="card" id="uplcard"><div><h3>Upload setoran bulanan</h3><p class="mut sm">Isi template di Excel atau HP, simpan sebagai CSV, lalu unggah. Satu file bisa memuat simpanan wajib, sukarela, dan lebaran semua anggota.</p></div>'+
+  return '<section class="card" id="uplcard"><div><h3>Upload setoran bulanan</h3><p class="mut sm">Isi template di Excel atau HP, simpan sebagai CSV, lalu unggah. Satu file bisa memuat simpanan wajib, sukarela, lebaran, dan angsuran pinjaman (kolom Angsuran Pinjaman 1–3) semua anggota.</p></div>'+
    '<div class="cols-note"><span class="pill brand">Simpanan Wajib</span><span class="pill brand">Simpanan Sukarela</span><span class="pill brand">Simpanan Lebaran</span></div>'+
    '<div class="g2"><div class="f"><label for="u_b">Untuk bulan</label><select id="u_b">'+MONTHS.map((m,i)=>'<option value="'+(i+1)+'"'+(S.upl.bulan===i+1?' selected':'')+'>'+m+'</option>').join('')+'</select></div>'+
    '<div class="f"><label for="u_d">Tanggal pencatatan</label><input id="u_d" type="date" value="'+tglDef+'"></div></div>'+
    '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="sttemplate">'+ic('down',20)+'Unduh template</button><button type="button" class="btn primary" data-act="stupload">'+ic('up',20)+'Unggah file</button></div>'+
    '<input type="file" id="sfile" accept=".csv,.txt,text/csv" hidden>'+
    '<p class="xs mut">Template sudah berisi semua anggota aktif. Kosongkan kolom yang tidak disetor. Angka boleh ditulis 50000 atau 50.000. Kolom angsuran diisi total bayar (pokok + bunga). Anggota yang sudah input manual (menunggu atau terverifikasi) dan data yang sudah tercatat akan dilewati.</p></section>';
+}
+function uploadAngsuranCard(E){
+  if(!myJab())return '<section class="card"><h3>Upload angsuran pinjaman</h3><p class="sm mut">Hanya akun berjabatan Ketua atau Bendahara yang dapat mengunggah.</p></section>';
+  if(!S.upl)S.upl={bulan:+E.today().slice(5,7)};
+  const st=E.mStart(S.upl.bulan),en=E.mEnd(S.upl.bulan),tdy=todayISO();
+  const tglDef=en<tdy||st>tdy?en:tdy;
+  return '<section class="card" id="angcard"><div><h3>Upload angsuran pinjaman</h3><p class="mut sm">Catat setoran angsuran banyak anggota sekaligus dari file CSV. Unggah bulan demi bulan, mulai dari Januari.</p></div>'+
+   '<div class="g2"><div class="f"><label for="u_b">Untuk bulan</label><select id="u_b">'+MONTHS.map((m,i)=>'<option value="'+(i+1)+'"'+(S.upl.bulan===i+1?' selected':'')+'>'+m+'</option>').join('')+'</select></div>'+
+   '<div class="f"><label for="u_d">Tanggal pencatatan</label><input id="u_d" type="date" value="'+tglDef+'"></div></div>'+
+   '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="angtemplate">'+ic('down',20)+'Unduh template</button><button type="button" class="btn primary" data-act="stupload">'+ic('up',20)+'Unggah file</button></div>'+
+   '<input type="file" id="sfile" accept=".csv,.txt,text/csv" hidden>'+
+   '<p class="xs mut">Template berisi anggota yang punya pinjaman berjalan, dengan angsuran yang disarankan sudah terisi. Kolom Angsuran Pinjaman 1, 2, 3 mengikuti urutan pinjaman (tanggal cair terlama dulu) dan diisi total bayar (pokok + bunga). Kolom simpanan boleh dikosongkan. Angsuran yang sudah tercatat dilewati; mengunggah ulang file yang sama aman.</p></section>';
+}
+function angTemplate(){
+  const E=engine(S),bl=(S.upl&&S.upl.bulan)||+E.today().slice(5,7),st=E.mStart(bl),jan=S.cfg.tahun+'-01-01';
+  const rows=[UP_HEAD];
+  S.anggota.filter(a=>a.aktif!==false).sort((a,b)=>String(a.no||'').localeCompare(String(b.no||''),'id',{numeric:true})).forEach(a=>{
+    const ls=memberLoans(E,a.id);if(!ls.length)return;
+    const rec=recorded(a.id,bl);
+    const v=[0,1,2].map(i=>{const l=ls[i];if(!l||!(l.tgl<st||l.tgl===jan)||rec.l[l.id])return '';return loanSug(l).total;});
+    rows.push([a.no||'',a.nama,'','','',v[0],v[1],v[2]]);
+  });
+  if(rows.length===1)return toast('Belum ada pinjaman berjalan untuk dibuatkan template.','bad');
+  saveFile('Template-Angsuran-'+MONTHS[bl-1]+'.csv','\ufeff'+rows.map(r=>r.map(csvQ).join(';')).join('\r\n'));
 }
 function stTemplate(){
   const E=engine(S),bk=S.upl||{bulan:+E.today().slice(5,7)};
@@ -2505,6 +2529,7 @@ const ACT={
     }catch(e){fail(e);}finally{S.busy=false;S.pjAwal=null;renderNow();}
   },
   saupload(){const f=document.getElementById('safile');if(f){f.value='';f.click();}},
+  angtemplate(){angTemplate();},
   stupload(){const f=document.getElementById('sfile');if(f){f.value='';f.click();}},
   stgo(){stRun();},
   pjtemplate(){pjTemplate();},
