@@ -428,7 +428,17 @@ const val=s=>parseInt(String(s==null?'':s).replace(/\D/g,''),10)||0;
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
 const fmtDate=iso=>{if(!iso)return '-';const p=iso.split('-');return (+p[2])+' '+MON[+p[1]-1]+' '+p[0];};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const byNama=(a,b)=>{const x=String(a.no==null?'':a.no).trim(),y=String(b.no==null?'':b.no).trim();if(x&&y){const c=x.localeCompare(y,'id',{numeric:true});if(c)return c;}else if(x||y)return x?-1:1;return String(a.nama).localeCompare(String(b.nama),'id');};
+/* Kepala sekolah selalu paling atas, sisanya urut nomor anggota */
+const isKepsek=a=>/kasmiyana/i.test(String((a&&a.nama)||''));
+const noAgt=id=>{const a=S.anggota.find(x=>x.id===id);return a&&a.no?String(a.no):'-';};
+const byId=(i,j)=>byNama(S.anggota.find(a=>a.id===i)||{nama:'~'},S.anggota.find(a=>a.id===j)||{nama:'~'});
+const byNama=(a,b)=>{const k=isKepsek(b)-isKepsek(a);if(k)return k;const x=String(a.no==null?'':a.no).trim(),y=String(b.no==null?'':b.no).trim();if(x&&y){const c=x.localeCompare(y,'id',{numeric:true});if(c)return c;}else if(x||y)return x?-1:1;return String(a.nama).localeCompare(String(b.nama),'id');};
+/* Bunga pinjaman koperasi: 0,8% per bulan, tetap (flat) dari pokok pinjaman */
+const BUNGA=0.8;
+/* Saldo awal bawaan (id awalpj-) menyimpan jasa Rupiah per bulan dari buku lama, jadi nominalnya dipertahankan */
+const jasaBuku=l=>!!l.awal&&String(l.id||'').startsWith('awalpj-');
+const bakuPinjaman=l=>jasaBuku(l)?l:Object.assign(l,{bunga:BUNGA,metode:'flat'});
+const lblBunga=l=>jasaBuku(l)?'jasa tetap '+rp(Math.round(l.pokok*l.bunga/100))+'/bln (saldo awal)':'bunga '+nf1.format(l.bunga)+'%/bln tetap';
 const stLbl=a=>a.aktif===false?'Tidak Aktif':'Aktif';
 const ls={get(k){try{return localStorage.getItem(k);}catch(e){return null;}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v);}catch(e){}}};
 const TIPE={pokok:'Simpanan Pokok',wajib:'Simpanan Wajib',sukarela:'Simpanan Sukarela',lebaran:'Simpanan Lebaran'};
@@ -436,7 +446,7 @@ const KAT_P=['Jasa/Bunga Bank','Administrasi Pinjaman','Denda Keterlambatan','Pe
 const KAT_B=['ATK & Cetak','Konsumsi & Rapat','Honor Pengurus','Transport','Biaya Bank','Biaya Lainnya'];
 const JABATAN=['Guru PNS','Guru PPPK','Guru Honorer','Karyawan / TU'];
 const SHU_LBL={cadangan:'Dana Cadangan',simpanan:'Jasa Simpanan Anggota',pinjaman:'Jasa Pinjaman Anggota',pengurus:'Pengurus & Pengawas',pendidikan:'Dana Pendidikan',sosial:'Dana Sosial'};
-const DEF={nama:'KSP Mekar SMP Negeri 1 Majenang',tahun:2026,modalAwal:0,modalTgl:'2026-01-01',pokok:100000,wajib:50000,lebaran:50000,bunga:0.8,metode:'menurun',
+const DEF={nama:'KSP Mekar SMP Negeri 1 Majenang',tahun:2026,modalAwal:0,modalTgl:'2026-01-01',pokok:100000,wajib:50000,lebaran:50000,bunga:0.8,metode:'flat',
   shu:{cadangan:40,simpanan:25,pinjaman:20,pengurus:8,pendidikan:4,sosial:3},ketua:'',bendahara:'',pengawas:'',kasFisik:null,demoCfg:false,tutupBulan:0};
 
 const ICONS={
@@ -1085,7 +1095,7 @@ function viewLaporanAnggota(E){
   L.forEach((l,i)=>T.rows.push(['Sisa pinjaman '+(i+1)+' (cair '+fmtDate(l.tgl)+')',l.sisa]));
   S.lastCSV={name:'Laporan-Saya-'+MON[m-1]+'-'+S.cfg.tahun,T};
   return '<section class="card"><h2>Laporan saya</h2><div class="chips" role="group" aria-label="Pilih bulan">'+MON.map((n,i)=>'<button data-act="lapm" data-v="'+(i+1)+'" aria-pressed="'+(m===i+1)+'">'+n+'</button>').join('')+'</div></section>'+
-    '<section class="card"><h3>'+esc(me.nama)+'</h3>'+laporanHead(m)+tbl(T)+signBlock()+'</section>'+
+    '<section class="card"><h3>'+esc(me.nama)+'</h3><p class="mut sm">No. Anggota '+esc(me.no||'-')+'</p>'+laporanHead(m)+tbl(T)+signBlock()+'</section>'+
     '<button class="btn" data-act="csv">'+ic('down',20)+'Unduh tabel (CSV, bisa dibuka di Excel)</button>';
 }
 
@@ -1141,7 +1151,7 @@ function viewDetail(E,id,admin){
   out+='<section class="hero"><span class="mut sm">'+esc(a.no||'')+' · '+stLbl(a)+'</span><h2>'+esc(a.nama)+'</h2><span class="mut sm">Bergabung '+fmtDate(a.tglGabung)+(a.hp?' · '+esc(a.hp):'')+' · Pengguna: '+esc(a.username||String(a.no||'').toLowerCase())+(a.alamat?'<br>'+esc(a.alamat):'')+'</span></section>';
   if(!admin&&!S.prevAdmin)out+=amanCard();
   out+='<section class="card"><h3>Saldo simpanan</h3><div>'+Object.keys(TIPE).map(k=>'<div class="led"><span>'+TIPE[k]+'</span><b>'+rp(b[k])+'</b></div>').join('')+'<div class="led tot"><span>Total</span><b>'+rp(tot)+'</b></div></div></section>';
-  out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman</h3></div>'+(L.length?L.sort((x,y)=>y.tgl.localeCompare(x.tgl)).map(l=>'<div class="li"><div class="tx"><b>'+rp(l.pokok)+' · '+l.tenor+' bulan</b><span class="xs mut">Cair '+fmtDate(l.tgl)+' · bunga '+nf1.format(l.bunga)+'%/bln · terbayar '+rp(l.bayarPokok)+'</span></div><div style="text-align:right;display:grid;gap:4px;justify-items:end"><span class="am">'+(l.sisa>0?'Sisa '+rp(l.sisa):'')+'</span>'+pill(l.status)+'</div></div>').join(''):'<div class="empty">Tidak ada pinjaman.</div>')+'</section>';
+  out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman</h3></div>'+(L.length?L.sort((x,y)=>y.tgl.localeCompare(x.tgl)).map(l=>'<div class="li"><div class="tx"><b>'+rp(l.pokok)+' · '+l.tenor+' bulan</b><span class="xs mut">Cair '+fmtDate(l.tgl)+' · '+lblBunga(l)+' · terbayar '+rp(l.bayarPokok)+'</span></div><div style="text-align:right;display:grid;gap:4px;justify-items:end"><span class="am">'+(l.sisa>0?'Sisa '+rp(l.sisa):'')+'</span>'+pill(l.status)+'</div></div>').join(''):'<div class="empty">Tidak ada pinjaman.</div>')+'</section>';
   if(shu)out+='<section class="card"><h3>Perkiraan SHU '+S.cfg.tahun+'</h3><div class="led"><span>Jasa simpanan</span><b>'+rp(shu.js)+'</b></div><div class="led"><span>Jasa pinjaman</span><b>'+rp(shu.jp)+'</b></div><div class="led tot"><span>Perkiraan SHU</span><b>'+rp(shu.total)+'</b></div><p class="xs mut">Perkiraan berdasarkan hasil usaha sampai hari ini. Angka final ditetapkan dalam Rapat Anggota Tahunan.</p></section>';
   // riwayat
   const ev=[];
@@ -1199,18 +1209,18 @@ function viewTransaksi(E){
       '<div class="g2"><div class="f"><label for="p_j">Jumlah pinjaman (Rp)</label><input id="p_j" name="jumlah" class="money" inputmode="numeric" required placeholder="0"></div>'+
       '<div class="f"><label for="p_d">Tanggal cair</label><input id="p_d" type="date" name="tgl" value="'+today+'" required></div></div>'+
       '<div class="g2"><div class="f"><label for="p_n">Lama angsuran (bulan)</label><input id="p_n" name="tenor" type="number" inputmode="numeric" min="1" max="60" value="10" required></div>'+
-      '<div class="f"><label for="p_b">Bunga per bulan (%)</label><input id="p_b" name="bunga" inputmode="decimal" value="'+String(S.cfg.bunga).replace('.',',')+'" required></div></div>'+
-      '<div class="f"><label for="p_m">Cara hitung bunga</label><select id="p_m" name="metode"><option value="menurun"'+(S.cfg.metode==='menurun'?' selected':'')+'>Menurun (dari sisa pinjaman)</option><option value="flat"'+(S.cfg.metode==='flat'?' selected':'')+'>Tetap (dari pinjaman awal)</option></select></div>'+
+      '<div class="f"><label for="p_b">Bunga per bulan (%)</label><input id="p_b" name="bunga" inputmode="decimal" readonly value="'+String(S.cfg.bunga).replace('.',',')+'" required></div></div>'+
+      '<div class="f"><label for="p_m">Cara hitung bunga</label><select id="p_m" name="metode"><option value="flat" selected>Tetap (dari pinjaman awal)</option></select></div>'+
       '<label class="chk"><input type="checkbox" name="awal">Pinjaman saldo awal (sisa dari tahun lalu)</label><p class="xs mut">Jika dicentang: isi sisa pokok, sisa bulan angsuran, dan tanggal 1 Januari.</p>'+
       '<div class="alert ok" id="p_pv" style="display:none"></div>'+
       '<button class="btn primary block">Cairkan pinjaman</button></form>';
     out+=uploadPinjamanCard();
     const L=E.loans(E.today()).slice();
-    out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman terakhir</h3></div>'+histRows(L,l=>'<div class="li"><div class="tx"><b>'+esc(nm(l.anggotaId))+'</b><span class="xs mut">'+fmtDate(l.tgl)+' · '+l.tenor+' bulan · bunga '+nf1.format(l.bunga)+'% · '+pillText(l.status)+'</span></div><div class="am">'+rp(l.pokok)+'</div>'+delBtn('pinjaman',l.id)+'</div>')+'</section>';
+    out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman terakhir</h3></div>'+histRows(L,l=>'<div class="li"><div class="tx"><b>'+esc(nm(l.anggotaId))+'</b><span class="xs mut">'+fmtDate(l.tgl)+' · '+l.tenor+' bulan · '+lblBunga(l)+' · '+pillText(l.status)+'</span></div><div class="am">'+rp(l.pokok)+'</div>'+delBtn('pinjaman',l.id)+'</div>')+'</section>';
   }
   if(S.sub==='verifikasi')out+=viewVerif(E);
   if(S.sub==='angsuran'){
-    const act=E.loans(E.today()).filter(l=>l.sisa>0).sort((x,y)=>nm(x.anggotaId).localeCompare(nm(y.anggotaId),'id'));
+    const act=E.loans(E.today()).filter(l=>l.sisa>0).sort((x,y)=>byId(x.anggotaId,y.anggotaId));
     out+=(act.length?'<form class="card" data-form="angsuran" data-live="angsuran" autocomplete="off"><h3>Terima angsuran</h3>'+
       '<div class="f"><label for="g_p">Pinjaman</label><select id="g_p" name="pinjamanId" required><option value="">Pilih peminjam…</option>'+act.map(l=>'<option value="'+esc(l.id)+'"'+(S.pre===l.anggotaId?' selected':'')+'>'+esc(nm(l.anggotaId))+' · sisa '+rp(l.sisa)+'</option>').join('')+'</select><small id="g_hint"></small></div>'+
       '<div class="g2"><div class="f"><label for="g_k">Bayar pokok (Rp)</label><input id="g_k" name="pokok" class="money" inputmode="numeric" placeholder="0"></div><div class="f"><label for="g_b">Bayar bunga (Rp)</label><input id="g_b" name="bunga" class="money" inputmode="numeric" placeholder="0"></div></div>'+
@@ -1288,7 +1298,7 @@ function uploadAngsuranCard(E){
 function angTemplate(){
   const E=engine(S),bl=(S.upl&&S.upl.bulan)||+E.today().slice(5,7),st=E.mStart(bl),jan=S.cfg.tahun+'-01-01';
   const rows=[UP_HEAD];
-  S.anggota.filter(a=>a.aktif!==false).sort((a,b)=>String(a.no||'').localeCompare(String(b.no||''),'id',{numeric:true})).forEach(a=>{
+  S.anggota.filter(a=>a.aktif!==false).sort(byNama).forEach(a=>{
     const ls=memberLoans(E,a.id).filter(l=>!isSebrakan(l));if(!ls.length)return;
     const rec=recorded(a.id,bl);
     const v=[0,1,2].map(i=>{const l=ls[i];if(!l||!(l.tgl<st||l.tgl===jan)||rec.l[l.id])return '';return loanSug(l).total;});
@@ -1300,7 +1310,7 @@ function angTemplate(){
 function stTemplate(){
   const E=engine(S),bk=S.upl||{bulan:+E.today().slice(5,7)};
   const rows=[UP_HEAD];
-  S.anggota.filter(a=>a.aktif!==false).sort((a,b)=>String(a.no||'').localeCompare(String(b.no||''),'id',{numeric:true})).forEach(a=>{rows.push([a.no||'',a.nama,S.cfg.wajib||'','','','','','']);});
+  S.anggota.filter(a=>a.aktif!==false).sort(byNama).forEach(a=>{rows.push([a.no||'',a.nama,S.cfg.wajib||'','','','','','']);});
   if(rows.length===1)rows.push(['A-001','(contoh) Budi Santoso',S.cfg.wajib||50000,'',S.cfg.lebaran||'']);
   saveFile('Template-Setor-Simpanan.csv','\ufeff'+rows.map(r=>r.map(csvQ).join(';')).join('\r\n'));
 }
@@ -1465,9 +1475,8 @@ function buildPengeluaran(rows){
       const sb=kind==='sebrakan',tenor=sb?1:(tr===''?10:parseInt(tr,10));
       if(sb&&tr!==''&&parseInt(tr,10)!==1)return bad('sebrakan harus 1 bulan.');
       if(!sb&&!(tenor>=2&&tenor<=60))return bad('lama angsuran pinjaman harus 2 sampai 60 bulan (1 bulan = Sebrakan).');
-      const br=g(r,'bunga'),bunga=br===''?(sb?0.8:+S.cfg.bunga):parseFloat(br.replace('%','').replace(',','.'));
-      if(!(bunga>=0&&bunga<=100))return bad('bunga “'+br+'” tidak valid.');
-      const mr=g(r,'metode').toLowerCase(),metode=/^(tetap|flat)/.test(mr)?'flat':/^(menurun|efektif)/.test(mr)?'menurun':sb?'flat':S.cfg.metode;
+      const bunga=BUNGA;
+      const metode='flat';
       col='pinjaman';key='pjup-'+a.id+'-'+tgl.replace(/-/g,'')+'-'+jml;
       data={anggotaId:a.id,tgl,pokok:jml,jumlah:jml,tenor,bunga,metode,awal:false};
     }
@@ -1538,7 +1547,7 @@ function uploadPinjamanCard(){
   return '<section class="card" id="pjupcard"><div><h3>Upload pinjaman</h3><p class="mut sm">Catat banyak pinjaman sekaligus dari file CSV: pinjaman baru bulan apa pun di tahun '+S.cfg.tahun+' dan pinjaman saldo awal (sisa dari tahun lalu).</p></div>'+
    '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="pjtemplate">'+ic('down',20)+'Unduh template</button><button type="button" class="btn primary" data-act="pjupload">'+ic('up',20)+'Unggah file</button></div>'+
    '<input type="file" id="pjfile" accept=".csv,.txt,text/csv" hidden>'+
-   '<p class="xs mut">Kolom: Nomor Anggota, Nama Anggota, Jumlah Pinjaman, Tanggal Cair (2026-01-31 atau 31/01/2026), Lama Angsuran (bulan), Bunga per Bulan (%), Cara Hitung Bunga (Tetap atau Menurun), Jenis (Baru atau Saldo Awal). Untuk Saldo Awal, isi sisa pokok dan sisa bulan angsuran, tanggalnya 1 Januari '+S.cfg.tahun+'. Kolom yang kosong memakai isian bawaan pengaturan. Data ganda ditolak; yang sama persis bisa dipilih untuk ditimpa.</p>'+
+   '<p class="xs mut">Kolom: Nomor Anggota, Nama Anggota, Jumlah Pinjaman, Tanggal Cair (2026-01-31 atau 31/01/2026), Lama Angsuran (bulan), Bunga per Bulan (%), Cara Hitung Bunga, Jenis (Baru atau Saldo Awal). Bunga selalu 0,8% tetap, isian kolom bunga diabaikan. Untuk Saldo Awal, isi sisa pokok dan sisa bulan angsuran, tanggalnya 1 Januari '+S.cfg.tahun+'. Kolom yang kosong memakai isian bawaan pengaturan. Data ganda ditolak; yang sama persis bisa dipilih untuk ditimpa.</p>'+
    '<h3>Pinjaman sebrakan</h3>'+
    '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="sbtemplate">'+ic('down',20)+'Template sebrakan</button><button type="button" class="btn primary" data-act="sbupload">'+ic('up',20)+'Unggah sebrakan</button></div>'+
    '<input type="file" id="sbfile" accept=".csv,.txt,text/csv" hidden>'+
@@ -1590,10 +1599,8 @@ function buildPinjaman(rows,sb){
     if(terkunci(tgl)){errs.push(label+': bulan itu sudah ditutup buku.');return;}
     const tr=g(r,'tenor'),tenor=tr===''?(sb?1:10):parseInt(tr.replace(/\D/g,''),10);
     if(!(tenor>=1&&tenor<=60)){errs.push(label+': lama angsuran harus 1 sampai 60 bulan.');return;}
-    const br=g(r,'bunga'),bunga=br===''?(sb?0.8:+S.cfg.bunga):parseFloat(br.replace('%','').replace(',','.'));
-    if(!(bunga>=0&&bunga<=100)){errs.push(label+': bunga “'+br+'” tidak valid.');return;}
-    const mr=g(r,'metode').toLowerCase(),metode=mr===''?(sb?'flat':S.cfg.metode):/^(tetap|flat)/.test(mr)?'flat':/^(menurun|efektif)/.test(mr)?'menurun':null;
-    if(!metode){errs.push(label+': Cara Hitung Bunga harus Tetap atau Menurun.');return;}
+    const bunga=BUNGA;
+    const metode='flat';
     if(sb&&(awal||tenor!==1)){errs.push(label+': sebrakan harus pinjaman baru dengan lama 1 bulan.');return;}
     const key='pjup-'+a.id+'-'+tgl.replace(/-/g,'')+'-'+jml,info=a.nama+' · '+fmtDate(tgl)+' · '+rp(jml);
     if(seen.has(key)){errs.push(label+': data dobel di dalam file.');return;}
@@ -1965,12 +1972,12 @@ function viewAwal(E){
   out+=awalCard();
   const D=awalData(),bisa=!!myJab();
   const num=v=>'<td class="n">'+rp(v)+'</td>';
-  const body=D.rows.map(r=>'<tr><td class="nm">'+esc(r.a.nama)+(bisa?'<div><button type="button" class="btn sm sa-edit" data-act="saedit" data-id="'+esc(r.a.id)+'" aria-label="Ubah simpanan awal '+esc(r.a.nama)+'">'+ic('edit',16)+'Ubah</button></div>':'')+'</td>'+SA_COL.map(k=>num(r.v[k])).join('')+num(r.total)+'</tr>').join('');
-  const foot='<tr class="tot"><td>Jumlah ('+D.rows.length+' anggota)</td>'+SA_COL.map(k=>num(D.sum[k])).join('')+num(D.sum.total)+'</tr>';
+  const body=D.rows.map(r=>'<tr><td>'+esc(r.a.no||'-')+'</td><td class="nm">'+esc(r.a.nama)+(bisa?'<div><button type="button" class="btn sm sa-edit" data-act="saedit" data-id="'+esc(r.a.id)+'" aria-label="Ubah simpanan awal '+esc(r.a.nama)+'">'+ic('edit',16)+'Ubah</button></div>':'')+'</td>'+SA_COL.map(k=>num(r.v[k])).join('')+num(r.total)+'</tr>').join('');
+  const foot='<tr class="tot"><td colspan="2">Jumlah ('+D.rows.length+' anggota)</td>'+SA_COL.map(k=>num(D.sum[k])).join('')+num(D.sum.total)+'</tr>';
   const tambah=bisa&&S.anggota.length>D.rows.length;
   out+='<section class="card"><h3>Simpanan awal per anggota</h3>'+
     (D.rows.length||tambah?'<div class="sa-bar">'+(tambah?'<button type="button" class="btn sm" data-act="saadd">'+ic('plus',18)+'Tambah</button>':'')+(D.rows.length?'<button type="button" class="btn sm" data-act="sadl" aria-haspopup="dialog">'+ic('down',18)+'Unduh</button>':'')+'</div>':'')+
-    (D.rows.length?'<div class="tw"><table><thead><tr><th>Nama</th>'+['Pokok','Wajib','Lebaran','Sukarela','Total'].map(h=>'<th class="n">'+h+'</th>').join('')+'</tr></thead><tbody>'+body+foot+'</tbody></table></div>':'<p class="mut sm">Belum ada simpanan awal. Unggah file simpanan tahun lalu di atas.</p>')+'</section>';
+    (D.rows.length?'<div class="tw"><table><thead><tr><th>No. Anggota</th><th>Nama</th>'+['Pokok','Wajib','Lebaran','Sukarela','Total'].map(h=>'<th class="n">'+h+'</th>').join('')+'</tr></thead><tbody>'+body+foot+'</tbody></table></div>':'<p class="mut sm">Belum ada simpanan awal. Unggah file simpanan tahun lalu di atas.</p>')+'</section>';
   return out;
 }
 
@@ -2112,8 +2119,8 @@ const isSebrakan=p=>!p.awal&&+p.tenor===1;
 const PG_KAT=['Penarikan Simpanan Lebaran','Penarikan Simpanan Sukarela','Penarikan Simpanan Pokok & Wajib','Pencairan Pinjaman','Pinjaman Sebrakan','Biaya Operasional'];
 function pgList(){
   const nm=id=>(S.anggota.find(a=>a.id===id)||{}).nama||'-',out=[];
-  S.simpanan.forEach(x=>{if(x.jenis==='tarik'&&!x.awal)out.push({tgl:x.tgl,k:x.tipe==='lebaran'?0:x.tipe==='sukarela'?1:2,nama:nm(x.anggotaId),ket:x.ket||'',jml:+x.jumlah});});
-  S.pinjaman.forEach(p=>{if(!p.awal)out.push({tgl:p.tgl,k:isSebrakan(p)?4:3,nama:nm(p.anggotaId),ket:'Tenor '+p.tenor+' bulan',jml:+p.pokok});});
+  S.simpanan.forEach(x=>{if(x.jenis==='tarik'&&!x.awal)out.push({tgl:x.tgl,k:x.tipe==='lebaran'?0:x.tipe==='sukarela'?1:2,nama:nm(x.anggotaId),no:noAgt(x.anggotaId),ket:x.ket||'',jml:+x.jumlah});});
+  S.pinjaman.forEach(p=>{if(!p.awal)out.push({tgl:p.tgl,k:isSebrakan(p)?4:3,nama:nm(p.anggotaId),no:noAgt(p.anggotaId),ket:'Tenor '+p.tenor+' bulan',jml:+p.pokok});});
   S.usaha.forEach(u=>{if(u.jenis!=='pendapatan')out.push({tgl:u.tgl,k:5,nama:'-',ket:u.kategori+(u.ket?' - '+u.ket:''),jml:+u.jumlah});});
   return out.sort((a,b)=>a.tgl.localeCompare(b.tgl)||a.k-b.k||a.nama.localeCompare(b.nama));
 }
@@ -2124,8 +2131,8 @@ function repKeluar(E,m,asOf){
   const R={cols:[{h:'Bulan',t:'text'}].concat(PG_KAT.map(h=>({h,t:'rp'})),[{h:'Jumlah',t:'rp'}]),rows:MONTHS.map((n,i)=>{const d=bln(i+1);return [n].concat(PG_KAT.map((_,k)=>tot(d.filter(x=>x.k===k))),[tot(d)]);})};
   const yr=MONTHS.flatMap((_,i)=>bln(i+1));
   R.rows.push({r:['Jumlah '+Y].concat(PG_KAT.map((_,k)=>tot(yr.filter(x=>x.k===k))),[tot(yr)]),b:true});
-  const D={cols:[{h:'Tanggal',t:'text'},{h:'Jenis',t:'text'},{h:'Anggota',t:'text'},{h:'Keterangan',t:'text'},{h:'Jumlah',t:'rp'}],rows:det.map(x=>[fmtDate(x.tgl),PG_KAT[x.k],x.nama,x.ket,x.jml])};
-  D.rows.push({r:['Jumlah','',det.length+' transaksi','',tot(det)],b:true});
+  const D={cols:[{h:'Tanggal',t:'text'},{h:'Jenis',t:'text'},{h:'No. Anggota',t:'text'},{h:'Anggota',t:'text'},{h:'Keterangan',t:'text'},{h:'Jumlah',t:'rp'}],rows:det.map(x=>[fmtDate(x.tgl),PG_KAT[x.k],x.no||'-',x.nama,x.ket,x.jml])};
+  D.rows.push({r:['Jumlah','','',det.length+' transaksi','',tot(det)],b:true});
   S.lastCSV={name:'Pengeluaran-Bulanan-'+Y,T:R};S.pgDet={name:'Rincian-Pengeluaran-'+MON[m-1]+'-'+Y,T:D};
   return '<section class="card"><h3>Pengeluaran '+MONTHS[m-1]+' '+Y+'</h3>'+laporanHead(m)+
     PG_KAT.map((n,k)=>'<div class="led"><span>'+n+'</span><b>'+rp(tot(det.filter(x=>x.k===k)))+'</b></div>').join('')+
@@ -2217,9 +2224,9 @@ function repKas(E,m,asOf){
 function repKasRinci(E,m,asOf){
   const y=E.mStart(1),st=E.mStart(m),o=saldoAwal(),ev=[];
   const add=(t,u,masuk,keluar)=>{if(t>=st&&t<=asOf)ev.push({t,u,masuk,keluar});};
-  S.simpanan.filter(x=>!x.awal).forEach(x=>add(x.tgl,(x.jenis==='tarik'?'Penarikan ':'Setoran ')+TIPE[x.tipe]+' · '+nm(x.anggotaId),x.jenis==='tarik'?0:x.jumlah,x.jenis==='tarik'?x.jumlah:0));
-  S.angsuran.forEach(x=>add(x.tgl,'Angsuran (pokok + bunga) · '+nm(x.anggotaId),x.pokok+x.bunga,0));
-  S.pinjaman.filter(x=>!x.awal).forEach(x=>add(x.tgl,'Pencairan pinjaman · '+nm(x.anggotaId),0,x.pokok));
+  S.simpanan.filter(x=>!x.awal).forEach(x=>add(x.tgl,(x.jenis==='tarik'?'Penarikan ':'Setoran ')+TIPE[x.tipe]+' · '+noAgt(x.anggotaId)+' · '+nm(x.anggotaId),x.jenis==='tarik'?0:x.jumlah,x.jenis==='tarik'?x.jumlah:0));
+  S.angsuran.forEach(x=>add(x.tgl,'Angsuran (pokok + bunga) · '+noAgt(x.anggotaId)+' · '+nm(x.anggotaId),x.pokok+x.bunga,0));
+  S.pinjaman.filter(x=>!x.awal).forEach(x=>add(x.tgl,'Pencairan pinjaman · '+noAgt(x.anggotaId)+' · '+nm(x.anggotaId),0,x.pokok));
   S.usaha.forEach(x=>add(x.tgl,x.kategori,x.jenis==='pendapatan'?x.jumlah:0,x.jenis==='pendapatan'?0:x.jumlah));
   if(S.cfg.modalTgl>y)add(S.cfg.modalTgl,'Modal awal',+S.cfg.modalAwal||0,0);
   ev.sort((a,b)=>a.t.localeCompare(b.t)||b.masuk-a.masuk);
@@ -2275,7 +2282,7 @@ function strukHTML(E,a,bulan,big){
 }
 function strukPreview(){
   const E=engine(S),k=S.skp;
-  let list=S.anggota.filter(a=>a.aktif!==false).sort((x,y)=>String(x.no||'').localeCompare(String(y.no||''),'id',{numeric:true}));
+  let list=S.anggota.filter(a=>a.aktif!==false).sort(byNama);
   if(k.aid){const a=S.anggota.find(x=>x.id===k.aid);list=a?[a]:[];}
   if(!list.length)return toast('Belum ada anggota aktif','bad');
   const solo=!!k.aid&&list.length===1,per=k.per==='1'?1:6,pages=[];
@@ -2328,7 +2335,7 @@ function signBlock(){
 /* ---------- Laporan Simpanan Anggota (format rekap tutup buku) ---------- */
 function rekapSimpanan(asOf){
   const Y=S.cfg.tahun,st=Y+'-01-01';
-  const rows=S.anggota.slice().sort((a,b)=>String(a.no||'').localeCompare(String(b.no||''),'id',{numeric:true})).map(a=>{
+  const rows=S.anggota.slice().sort(byNama).map(a=>{
     const v=[0,0,0,0,0,0,0,0];/* lalu: pokok,wajib,lebaran,sukarela; tahun ini: wajib+pokok,lebaran,sukarela; diambil */
     S.simpanan.forEach(t=>{
       if(t.anggotaId!==a.id||t.tgl>asOf||t.tgl<st)return;
@@ -2341,16 +2348,16 @@ function rekapSimpanan(asOf){
     return {a,v,lalu,total:lalu+v[4]+v[5]+v[6]-v[7]};
   }).filter(r=>r.a.aktif!==false||r.v.some(x=>x));
   /* urutan kolom: C,D,E,F,G,H,I,J,K,L */
-  return rows.map(r=>({nama:r.a.nama,n:r.v.slice(0,4).concat(r.lalu,r.v.slice(4),r.total)}));
+  return rows.map(r=>({no:r.a.no||'-',nama:r.a.nama,n:r.v.slice(0,4).concat(r.lalu,r.v.slice(4),r.total)}));
 }
 function rekapTabel(asOf){
   const Y=S.cfg.tahun,bl=+asOf.slice(5,7),L=rekapSimpanan(asOf),f=v=>v?Math.round(v).toLocaleString('id-ID'):'-';
   const sel=(n,tag)=>n.map((v,k)=>'<'+tag+' class="n'+(k===9?' tb':'')+'">'+f(v)+'</'+tag+'>').join('');
   const jml=[0,1,2,3,4,5,6,7,8,9].map(k=>L.reduce((q,r)=>q+r.n[k],0));
-  return '<table class="rk"><thead><tr><th rowspan="2">NO</th><th rowspan="2">NAMA</th><th colspan="4">SIMPANAN SAMPAI DENGAN 31 DESEMBER '+(Y-1)+'</th><th rowspan="2">JUMLAH SIMPANAN s.d. 31 Des '+String(Y-1).slice(2)+'</th><th colspan="3">SIMPANAN JANUARI'+(bl>1?' - '+MONTHS[bl-1].toUpperCase():'')+' '+Y+'</th><th rowspan="2">SIMPANAN SUDAH DIAMBIL</th><th rowspan="2">JUMLAH TOTAL SIMPANAN</th></tr><tr>'+
+  return '<table class="rk"><thead><tr><th rowspan="2">NO</th><th rowspan="2">NO. ANGGOTA</th><th rowspan="2">NAMA</th><th colspan="4">SIMPANAN SAMPAI DENGAN 31 DESEMBER '+(Y-1)+'</th><th rowspan="2">JUMLAH SIMPANAN s.d. 31 Des '+String(Y-1).slice(2)+'</th><th colspan="3">SIMPANAN JANUARI'+(bl>1?' - '+MONTHS[bl-1].toUpperCase():'')+' '+Y+'</th><th rowspan="2">SIMPANAN SUDAH DIAMBIL</th><th rowspan="2">JUMLAH TOTAL SIMPANAN</th></tr><tr>'+
     ['POKOK','WAJIB','LEBARAN','SUKARELA','WAJIB','LEBARAN','SUKA RELA'].map(x=>'<th>SIMPANAN '+x+'</th>').join('')+'</tr></thead><tbody>'+
-    L.map((r,i)=>'<tr><td class="c">'+(i+1)+'</td><td class="nama">'+esc(r.nama)+'</td>'+sel(r.n,'td')+'</tr>').join('')+
-    '<tr class="jml"><td colspan="2" class="c">JUMLAH</td>'+sel(jml,'td')+'</tr></tbody></table>';
+    L.map((r,i)=>'<tr><td class="c">'+(i+1)+'</td><td class="c">'+esc(r.no)+'</td><td class="nama">'+esc(r.nama)+'</td>'+sel(r.n,'td')+'</tr>').join('')+
+    '<tr class="jml"><td colspan="3" class="c">JUMLAH</td>'+sel(jml,'td')+'</tr></tbody></table>';
 }
 const REKAP_CSS='table.rk{border-collapse:collapse;width:100%;border:2px solid currentColor}table.rk th,table.rk td{border:1px solid currentColor;padding:4px 6px;vertical-align:middle}table.rk th{text-align:center;font-weight:700;white-space:normal}table.rk .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}table.rk .c{text-align:center}table.rk .nama{text-align:left;white-space:nowrap}table.rk .tb,table.rk .jml td{font-weight:700}table.rk .jml td{border-top:2px solid currentColor}';
 function rekapJudul(asOf){const Y=S.cfg.tahun,bl=+asOf.slice(5,7),hr=+asOf.slice(8,10);return (bl===12&&hr===31?'TUTUP BUKU ':'PER ')+hr+' '+MONTHS[bl-1].toUpperCase()+' '+Y;}
@@ -2381,40 +2388,40 @@ async function rekapXlsx(){
     const Y=S.cfg.tahun,asOf=S.lapAsOf,bl=+asOf.slice(5,7),hr=+asOf.slice(8,10),BL=MONTHS[bl-1].toUpperCase(),L=rekapSimpanan(asOf);
     const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('REKAP SIMPANAN ANGGOTA '+Y,{
       pageSetup:{paperSize:5,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'4:5',horizontalCentered:true,margins:{left:.3,right:.3,top:.5,bottom:.5,header:.2,footer:.2}}});
-    ws.columns=[5,30,14,14,14,14,18,14,14,14,15,18].map(width=>({width}));
+    ws.columns=[5,14,30,14,14,14,14,18,14,14,14,15,18].map(width=>({width}));
     const tipis={style:'thin'},kotak={top:tipis,left:tipis,bottom:tipis,right:tipis};
     const isi=(ref,val,o)=>{const c=ws.getCell(ref);c.value=val;o=o||{};c.font={name:'Calibri',size:o.size||12,bold:!!o.bold};c.alignment={horizontal:o.h,vertical:'middle',wrapText:!!o.wrap};return c;};
     const gabung=(range,val,o)=>{ws.mergeCells(range);isi(range.split(':')[0],val,o);};
     const judul={size:14,bold:true,h:'center'},kep={bold:true,h:'center',wrap:true};
-    gabung('A1:L1','SIMPANAN ANGGOTA KOPERASI MEKAR',judul);
-    gabung('A2:L2',(bl===12&&hr===31?'TUTUP BUKU ':'PER ')+hr+' '+BL+' '+Y,judul);
-    gabung('A4:A5','NO',kep);gabung('B4:B5','NAMA',kep);
-    gabung('C4:F4','SIMPANAN SAMPAI DENGAN 31 DESEMBER '+(Y-1),kep);
-    gabung('G4:G5','JUMLAH SIMPANAN s.d. 31 Des '+String(Y-1).slice(2),kep);
-    gabung('H4:J4','SIMPANAN JANUARI'+(bl>1?' - '+BL:'')+' '+Y,kep);
-    gabung('K4:K5','SIMPANAN SUDAH DIAMBIL',kep);gabung('L4:L5','JUMLAH TOTAL SIMPANAN',kep);
-    ['SIMPANAN POKOK','SIMPANAN WAJIB','SIMPANAN LEBARAN','SIMPANAN SUKARELA'].forEach((t,i)=>isi('CDEF'[i]+'5',t,kep));
-    ['SIMPANAN WAJIB','SIMPANAN LEBARAN','SIMPANAN SUKA RELA'].forEach((t,i)=>isi('HIJ'[i]+'5',t,kep));
+    gabung('A1:M1','SIMPANAN ANGGOTA KOPERASI MEKAR',judul);
+    gabung('A2:M2',(bl===12&&hr===31?'TUTUP BUKU ':'PER ')+hr+' '+BL+' '+Y,judul);
+    gabung('A4:A5','NO',kep);gabung('B4:B5','NO. ANGGOTA',kep);gabung('C4:C5','NAMA',kep);
+    gabung('D4:G4','SIMPANAN SAMPAI DENGAN 31 DESEMBER '+(Y-1),kep);
+    gabung('H4:H5','JUMLAH SIMPANAN s.d. 31 Des '+String(Y-1).slice(2),kep);
+    gabung('I4:K4','SIMPANAN JANUARI'+(bl>1?' - '+BL:'')+' '+Y,kep);
+    gabung('L4:L5','SIMPANAN SUDAH DIAMBIL',kep);gabung('M4:M5','JUMLAH TOTAL SIMPANAN',kep);
+    ['SIMPANAN POKOK','SIMPANAN WAJIB','SIMPANAN LEBARAN','SIMPANAN SUKARELA'].forEach((t,i)=>isi('DEFG'[i]+'5',t,kep));
+    ['SIMPANAN WAJIB','SIMPANAN LEBARAN','SIMPANAN SUKA RELA'].forEach((t,i)=>isi('IJK'[i]+'5',t,kep));
     ws.getRow(4).height=34;ws.getRow(5).height=34;
-    const KOL='CDEFGHIJKL',angka='_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)';
+    const KOL='DEFGHIJKLM',angka='_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)';
     L.forEach((r,i)=>{
-      const n=6+i;isi('A'+n,i+1,{h:'center'});isi('B'+n,r.nama);
+      const n=6+i;isi('A'+n,i+1,{h:'center'});isi('B'+n,r.no,{h:'center'});isi('C'+n,r.nama);
       r.n.forEach((v,k)=>{
-        const col=KOL[k],val=col==='G'?{formula:'SUM(C'+n+':F'+n+')',result:v}:col==='L'?{formula:'(G'+n+'+H'+n+'+I'+n+'+J'+n+')-K'+n,result:v}:v;
-        isi(col+n,val,{bold:col==='L'}).numFmt=angka;
+        const col=KOL[k],val=col==='H'?{formula:'SUM(D'+n+':G'+n+')',result:v}:col==='M'?{formula:'(H'+n+'+I'+n+'+J'+n+'+K'+n+')-L'+n,result:v}:v;
+        isi(col+n,val,{bold:col==='M'}).numFmt=angka;
       });
     });
     const akhir=5+L.length,J=akhir+1;
-    gabung('A'+J+':B'+J,'JUMLAH',{bold:true,h:'center'});
+    gabung('A'+J+':C'+J,'JUMLAH',{bold:true,h:'center'});
     [...KOL].forEach((col,k)=>{const v=L.reduce((q,r)=>q+r.n[k],0);isi(col+J,L.length?{formula:'SUM('+col+'6:'+col+akhir+')',result:v}:0,{bold:true}).numFmt=angka;});
-    for(let n=4;n<=J;n++)for(let k=1;k<=12;k++)ws.getCell(n,k).border=kotak;
-    for(let k=1;k<=12;k++){ws.getCell(J,k).border={top:{style:'medium'},left:tipis,right:tipis,bottom:{style:'medium'}};}
+    for(let n=4;n<=J;n++)for(let k=1;k<=13;k++)ws.getCell(n,k).border=kotak;
+    for(let k=1;k<=13;k++){ws.getCell(J,k).border={top:{style:'medium'},left:tipis,right:tipis,bottom:{style:'medium'}};}
     const tebal={style:'medium'};
-    for(let n=4;n<=J;n++)for(let k=1;k<=12;k++){const x=ws.getCell(n,k),o=Object.assign({},x.border);if(n===4)o.top=tebal;if(n===J)o.bottom=tebal;if(k===1)o.left=tebal;if(k===12)o.right=tebal;x.border=o;}
+    for(let n=4;n<=J;n++)for(let k=1;k<=13;k++){const x=ws.getCell(n,k),o=Object.assign({},x.border);if(n===4)o.top=tebal;if(n===J)o.bottom=tebal;if(k===1)o.left=tebal;if(k===13)o.right=tebal;x.border=o;}
     const t=J+2,c=S.cfg;
-    gabung('J'+t+':L'+t,'Majenang, '+hr+' '+MONTHS[bl-1]+' '+Y,{h:'center'});
-    isi('B'+(t+1),'Ketua',{h:'center'});gabung('J'+(t+1)+':L'+(t+1),'Bendahara,',{h:'center'});
-    isi('B'+(t+5),c.ketua||'(..............................)',{h:'center'});gabung('J'+(t+5)+':L'+(t+5),c.bendahara||'(..............................)',{h:'center'});
+    gabung('K'+t+':M'+t,'Majenang, '+hr+' '+MONTHS[bl-1]+' '+Y,{h:'center'});
+    isi('C'+(t+1),'Ketua',{h:'center'});gabung('K'+(t+1)+':M'+(t+1),'Bendahara,',{h:'center'});
+    isi('C'+(t+5),c.ketua||'(..............................)',{h:'center'});gabung('K'+(t+5)+':M'+(t+5),c.bendahara||'(..............................)',{h:'center'});
     const url=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');
     a.href=url;a.download='Simpanan-Anggota-'+asOf+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
   }catch(e){console.error(e);toast('Excel gagal dibuat. Periksa internet lalu coba lagi.','bad');}
@@ -2439,10 +2446,10 @@ function repModal(E,m,asOf){
   const b=E.balances(asOf),n=E.neraca(asOf);
   const rows=S.anggota.filter(a=>{const x=b.per[a.id]||{};return a.aktif!==false||(x.pokok||x.wajib||x.sukarela||x.lebaran);}).sort(byNama);
   const vis=mine(rows,a=>a.id);
-  const T={cols:[{h:'Nama',t:'text'},{h:'Pokok',t:'rp'},{h:'Wajib',t:'rp'},{h:'Sukarela',t:'rp'},{h:'Lebaran',t:'rp'},{h:'Total',t:'rp'}],rows:[]};
-  vis.forEach(a=>{const x=b.per[a.id]||{pokok:0,wajib:0,sukarela:0,lebaran:0};T.rows.push([a.nama,x.pokok,x.wajib,x.sukarela,x.lebaran,x.pokok+x.wajib+x.sukarela+x.lebaran]);});
+  const T={cols:[{h:'No. Anggota',t:'text'},{h:'Nama',t:'text'},{h:'Pokok',t:'rp'},{h:'Wajib',t:'rp'},{h:'Sukarela',t:'rp'},{h:'Lebaran',t:'rp'},{h:'Total',t:'rp'}],rows:[]};
+  vis.forEach(a=>{const x=b.per[a.id]||{pokok:0,wajib:0,sukarela:0,lebaran:0};T.rows.push([a.no||'-',a.nama,x.pokok,x.wajib,x.sukarela,x.lebaran,x.pokok+x.wajib+x.sukarela+x.lebaran]);});
   const t=b.tot;
-  T.rows.push({r:[S.isAdmin?'Jumlah seluruh anggota':'Jumlah seluruh anggota koperasi',t.pokok,t.wajib,t.sukarela,t.lebaran,t.pokok+t.wajib+t.sukarela+t.lebaran],b:true});
+  T.rows.push({r:['',S.isAdmin?'Jumlah seluruh anggota':'Jumlah seluruh anggota koperasi',t.pokok,t.wajib,t.sukarela,t.lebaran,t.pokok+t.wajib+t.sukarela+t.lebaran],b:true});
   S.lastCSV={name:'Modal-Anggota-'+MON[m-1]+'-'+S.cfg.tahun,T};
   return '<section class="card"><h3>Laporan Modal Anggota</h3>'+laporanHead(m)+
     '<div><div class="led"><span>Simpanan anggota awal tahun (1 Jan '+S.cfg.tahun+')</span><b>'+rp(saldoAwal().simpanan)+'</b></div><div class="led"><span>Modal koperasi di luar simpanan</span><b>'+rp(n.pasiva.modal)+'</b></div><div class="led"><span><b>Modal awal tahun</b></span><b>'+rp(saldoAwal().simpanan+n.pasiva.modal)+'</b></div><div class="led"><span>Simpanan anggota (pokok + wajib + sukarela + lebaran)</span><b>'+rp(t.pokok+t.wajib+t.sukarela+t.lebaran)+'</b></div></div>'+
@@ -2651,10 +2658,10 @@ function repJasa(E,m){
   // 1. alur bulan terpilih
   if(!x)out+='<section class="card"><h3>Perhitungan Jasa</h3><div class="empty">Bulan '+MONTHS[m-1]+' belum berjalan.</div></section>';
   else{
-    const T1={cols:[{h:'Anggota',t:'text'},{h:'Bunga dibayar',t:'rp'},{h:'Jasa Peminjam',t:'rp'},{h:'Saldo simpanan',t:'rp'},{h:'Jasa Penabung',t:'rp'},{h:'Total jasa',t:'rp'}],rows:[]};
-    vis.forEach(a=>{const r=x.rows[a.id];T1.rows.push([a.nama,r.bunga,r.jp,r.basis,r.js,r.tot]);});
+    const T1={cols:[{h:'No. Anggota',t:'text'},{h:'Anggota',t:'text'},{h:'Bunga dibayar',t:'rp'},{h:'Jasa Peminjam',t:'rp'},{h:'Saldo simpanan',t:'rp'},{h:'Jasa Penabung',t:'rp'},{h:'Total jasa',t:'rp'}],rows:[]};
+    vis.forEach(a=>{const r=x.rows[a.id];T1.rows.push([a.no||'-',a.nama,r.bunga,r.jp,r.basis,r.js,r.tot]);});
     const all=list.map(a=>x.rows[a.id]),sm=k=>all.reduce((s,r)=>s+r[k],0);
-    T1.rows.push({r:['Jumlah seluruh anggota',sm('bunga'),sm('jp'),sm('basis'),sm('js'),sm('tot')],b:true});
+    T1.rows.push({r:['','Jumlah seluruh anggota',sm('bunga'),sm('jp'),sm('basis'),sm('js'),sm('tot')],b:true});
     const tarifP=x.tp>0?x.j.peminjam/x.tp:0,tarifN=x.tb>0?x.j.penabung/x.tb*100:0;
     const sisa=Math.round(x.kolam-x.dibagi);
     out+='<section class="card"><h3>Perhitungan Jasa</h3>'+laporanHead(m)+
@@ -2672,13 +2679,13 @@ function repJasa(E,m){
       (sisa!==0?'<div class="alert">'+ic('alert')+'<span>Kolam jasa belum terbagi '+rp(sisa)+'. '+(x.tp<=0&&x.j.peminjam>0?'Belum ada bunga dibayar anggota bulan ini, jadi bagian Peminjam belum bisa dibagi. ':'')+(x.tb<=0&&x.j.penabung>0?'Belum ada saldo simpanan, jadi bagian Penabung belum bisa dibagi.':'')+'</span></div>':'<div class="alert ok">'+ic('alert')+'<span>Seluruh kolam jasa bulan ini terbagi habis kepada anggota.</span></div>')+'</section>';
   }
   // 2. rekap tahunan (sheet JASA)
-  const T2={cols:[{h:'Anggota',t:'text'}].concat(MON.map(k=>({h:k,t:'rp'})),[{h:'JML',t:'rp'}]),rows:[]};
+  const T2={cols:[{h:'No. Anggota',t:'text'},{h:'Anggota',t:'text'}].concat(MON.map(k=>({h:k,t:'rp'})),[{h:'JML',t:'rp'}]),rows:[]};
   const cell=(id,k)=>M.map(z=>z?z.rows[id][k]:null);
-  vis.forEach(a=>{const v=cell(a.id,'tot');T2.rows.push([a.nama].concat(v,[v.reduce((s,q)=>s+(q||0),0)]));});
+  vis.forEach(a=>{const v=cell(a.id,'tot');T2.rows.push([a.no||'-',a.nama].concat(v,[v.reduce((s,q)=>s+(q||0),0)]));});
   const tm=M.map(z=>z?z.dibagi:null);
-  T2.rows.push({r:['Jumlah seluruh anggota'].concat(tm,[tm.reduce((s,q)=>s+(q||0),0)]),b:true});
+  T2.rows.push({r:['','Jumlah seluruh anggota'].concat(tm,[tm.reduce((s,q)=>s+(q||0),0)]),b:true});
   const tk=M.map(z=>z?z.kolam:null),tkS=tk.reduce((s,q)=>s+(q||0),0);
-  T2.rows.push({r:['Kolam jasa (Peminjam + Penabung)'].concat(tk,[tkS]),b:true});
+  T2.rows.push({r:['','Kolam jasa (Peminjam + Penabung)'].concat(tk,[tkS]),b:true});
   S.lastCSV={name:'Perhitungan-Jasa-'+Y,T:T2};
   const sisaT=Math.round(tkS-tm.reduce((s,q)=>s+(q||0),0));
   const rumus='<details class="kasrumus"><summary>Rumus dan alur perhitungan jasa</summary><ol class="sm">'+
@@ -2711,11 +2718,11 @@ function repLR(E,m,asOf){
 }
 function repPinjaman(E,m,asOf){
   const all=E.loans(asOf),yt=E.pl(E.mStart(1),asOf);
-  const L=mine(all,l=>l.anggotaId).sort((x,y)=>(x.sisa>0?0:1)-(y.sisa>0?0:1)||nm(x.anggotaId).localeCompare(nm(y.anggotaId),'id'));
-  const T={cols:[{h:'Peminjam',t:'text'},{h:'Tgl cair',t:'date'},{h:'Pinjaman',t:'rp'},{h:'Bulan',t:'num'},{h:'Pokok terbayar',t:'rp'},{h:'Sisa pinjaman',t:'rp'},{h:'Bunga dibayar',t:'rp'},{h:'Status',t:'pill'}],rows:[]};
-  L.forEach(l=>T.rows.push([nm(l.anggotaId),l.tgl,l.pokok,l.tenor,l.bayarPokok,l.sisa,l.bayarBunga,l.status+(l.blnTung>0?' ('+l.blnTung+' bln)':'')]));
+  const L=mine(all,l=>l.anggotaId).sort((x,y)=>(isKepsek({nama:nm(y.anggotaId)})-isKepsek({nama:nm(x.anggotaId)}))||(x.sisa>0?0:1)-(y.sisa>0?0:1)||byId(x.anggotaId,y.anggotaId));
+  const T={cols:[{h:'No. Anggota',t:'text'},{h:'Peminjam',t:'text'},{h:'Tgl cair',t:'date'},{h:'Pinjaman',t:'rp'},{h:'Bulan',t:'num'},{h:'Pokok terbayar',t:'rp'},{h:'Sisa pinjaman',t:'rp'},{h:'Bunga dibayar',t:'rp'},{h:'Status',t:'pill'}],rows:[]};
+  L.forEach(l=>T.rows.push([noAgt(l.anggotaId),nm(l.anggotaId),l.tgl,l.pokok,l.tenor,l.bayarPokok,l.sisa,l.bayarBunga,l.status+(l.blnTung>0?' ('+l.blnTung+' bln)':'')]));
   const sum=k=>all.reduce((s,l)=>s+l[k],0);
-  T.rows.push({r:['Jumlah seluruh pinjaman',null,sum('pokok'),null,sum('bayarPokok'),sum('sisa'),sum('bayarBunga'),null],b:true});
+  T.rows.push({r:['','Jumlah seluruh pinjaman',null,sum('pokok'),null,sum('bayarPokok'),sum('sisa'),sum('bayarBunga'),null],b:true});
   S.lastCSV={name:'Pinjaman-'+MON[m-1]+'-'+S.cfg.tahun,T};
   const act=all.filter(l=>l.sisa>0).length,tg=all.filter(l=>l.blnTung>0).length;
   return '<section class="card"><h3>Laporan Pinjaman dan Sisa Pinjaman</h3>'+laporanHead(m)+
@@ -2728,9 +2735,9 @@ function repSHU(E,m,asOf){
   const A={cols:[{h:'Pembagian SHU',t:'text'},{h:'Bagian',t:'pct'},{h:'Jumlah',t:'rp'}],rows:Object.keys(SHU_LBL).map(k=>[SHU_LBL[k],S.cfg.shu[k],s.alok[k]])};
   A.rows.push({r:['Total dibagi',Object.keys(S.cfg.shu).reduce((a,k)=>a+S.cfg.shu[k],0),s.pool],b:true});
   const rows=mine(s.rows,w=>w.a.id).sort((x,y)=>byNama(x.a,y.a));
-  const T={cols:[{h:'Nama',t:'text'},{h:'Rata-rata saldo',t:'rp'},{h:'Bunga dibayar',t:'rp'},{h:'SHU simpanan',t:'rp'},{h:'SHU pinjaman',t:'rp'},{h:'Total SHU',t:'rp'}],rows:rows.map(w=>[w.a.nama,w.basis,w.bunga,w.js,w.jp,w.total])};
+  const T={cols:[{h:'No. Anggota',t:'text'},{h:'Nama',t:'text'},{h:'Rata-rata saldo',t:'rp'},{h:'Bunga dibayar',t:'rp'},{h:'SHU simpanan',t:'rp'},{h:'SHU pinjaman',t:'rp'},{h:'Total SHU',t:'rp'}],rows:rows.map(w=>[w.a.no||'-',w.a.nama,w.basis,w.bunga,w.js,w.jp,w.total])};
   const all=s.rows;
-  T.rows.push({r:['Jumlah seluruh anggota',all.reduce((a,w)=>a+w.basis,0),all.reduce((a,w)=>a+w.bunga,0),all.reduce((a,w)=>a+w.js,0),all.reduce((a,w)=>a+w.jp,0),all.reduce((a,w)=>a+w.total,0)],b:true});
+  T.rows.push({r:['','Jumlah seluruh anggota',all.reduce((a,w)=>a+w.basis,0),all.reduce((a,w)=>a+w.bunga,0),all.reduce((a,w)=>a+w.js,0),all.reduce((a,w)=>a+w.jp,0),all.reduce((a,w)=>a+w.total,0)],b:true});
   S.lastCSV={name:'SHU-'+MON[m-1]+'-'+S.cfg.tahun,T};
   return '<section class="card"><h3>Laporan Sisa Hasil Usaha (SHU)</h3>'+laporanHead(m)+
     (m<12?'<div class="alert">'+ic('alert')+'<span>SHU sementara, dihitung sampai akhir '+MONTHS[m-1]+'. SHU akhir tahun dihitung per Desember.</span></div>':'')+
@@ -2765,8 +2772,8 @@ function viewAtur(E){
     '<div class="g2"><div class="f"><label for="c_p">Simpanan Pokok (Rp)</label><input id="c_p" name="pokok" class="money" inputmode="numeric" value="'+nf.format(c.pokok)+'"></div>'+
     '<div class="f"><label for="c_w">Simpanan Wajib per bulan (Rp)</label><input id="c_w" name="wajib" class="money" inputmode="numeric" value="'+nf.format(c.wajib)+'"></div></div>'+
     '<div class="g2"><div class="f"><label for="c_l">Simpanan Lebaran per bulan (Rp)</label><input id="c_l" name="lebaran" class="money" inputmode="numeric" value="'+nf.format(c.lebaran)+'"></div>'+
-    '<div class="f"><label for="c_b">Bunga pinjaman per bulan (%)</label><input id="c_b" name="bunga" inputmode="decimal" value="'+String(c.bunga).replace('.',',')+'"></div></div>'+
-    '<div class="f"><label for="c_me">Cara hitung bunga</label><select id="c_me" name="metode"><option value="menurun"'+(c.metode==='menurun'?' selected':'')+'>Menurun (dari sisa pinjaman)</option><option value="flat"'+(c.metode==='flat'?' selected':'')+'>Tetap (dari pinjaman awal)</option></select></div>'+
+    '<div class="f"><label for="c_b">Bunga pinjaman per bulan (%)</label><input id="c_b" name="bunga" inputmode="decimal" readonly value="'+String(c.bunga).replace('.',',')+'"></div></div>'+
+    '<div class="f"><label for="c_me">Cara hitung bunga</label><select id="c_me" name="metode"><option value="flat" selected>Tetap (dari pinjaman awal)</option></select></div>'+
     '<p class="xs mut">Nilai simpanan di atas adalah isian awal, sesuaikan dengan AD/ART koperasi. Perubahan tidak mengubah transaksi yang sudah tercatat.</p>'+
     '<h3>Pembagian SHU (%)</h3><div class="g2">'+Object.keys(SHU_LBL).map(k=>'<div class="f"><label for="c_s_'+k+'">'+SHU_LBL[k]+'</label><input id="c_s_'+k+'" name="shu_'+k+'" inputmode="decimal" value="'+String(c.shu[k]).replace('.',',')+'"></div>').join('')+'</div>'+
     '<div class="alert '+(Math.abs(sum-100)<0.001?'ok':'bad')+'" id="c_sum">'+ic('alert')+'<span>Jumlah pembagian: '+nf1.format(sum)+'%'+(Math.abs(sum-100)<0.001?'':' (harus 100%)')+'</span></div>'+
@@ -3442,7 +3449,7 @@ async function impRun(){
     done++;const el=document.getElementById('impprog');if(el)el.textContent=done+' dari '+list.length;
   },3);
   S.imp=null;
-  out.sort((a,b)=>String(a.a.no).localeCompare(String(b.a.no),'id',{numeric:true}));
+  out.sort((a,b)=>byNama(a.a,b.a));
   if(out.length)showCredList(out,'Hasil impor: '+out.length+' anggota');else closeModal();
   toast(r.bad?r.ok+' berhasil, '+r.bad+' gagal. Perbaiki lalu impor ulang sisanya.':r.ok+' anggota diimpor',r.bad?'bad':undefined);
 }
@@ -3516,6 +3523,7 @@ function attachData(){
     unsubs.push(ref.onSnapshot(snap=>{
       let rows=(snap.docs||(snap.exists?[snap]:[])).map(d=>Object.assign({id:d.id},d.data()));
       if(AUDIT_COLS.includes(c)){S.batal=S.batal||{};S.batal[c]=rows.filter(x=>x.batal);rows=rows.filter(x=>!x.batal);}
+      if(c==='pinjaman')rows.forEach(bakuPinjaman);
       S[c]=rows;
       if(c==='anggota')S[c].sort(byNama);
       if(c==='setoran')S.setoranErr=false;
@@ -3525,7 +3533,7 @@ function attachData(){
   if(S.canAdmin)unsubs.push(db.collection('kredensial').onSnapshot(snap=>{const m={};snap.docs.forEach(d=>{m[d.id]=d.data();});S.kred=m;S.kredErr=false;scheduleRender();},err=>{console.error(err);S.kredErr=true;scheduleRender();}));
   unsubs.push(db.doc('config/main').onSnapshot(snap=>{
     const d=snap.exists?snap.data():{};
-    S.cfg=Object.assign({},JSON.parse(JSON.stringify(DEF)),d,{shu:Object.assign({},DEF.shu,d.shu||{})});
+    S.cfg=Object.assign({},JSON.parse(JSON.stringify(DEF)),d,{bunga:BUNGA,metode:'flat',shu:Object.assign({},DEF.shu,d.shu||{})});
     S.loaded.config=true;checkReady();scheduleRender();
   },err=>{console.error(err);S.slow=true;scheduleRender();}));
   setTimeout(()=>{if(!S.ready&&S.authed){S.slow=true;scheduleRender();}},10000);
