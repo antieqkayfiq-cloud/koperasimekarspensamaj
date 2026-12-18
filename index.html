@@ -439,7 +439,7 @@ const BUNGA=0.8;
 const jasaBuku=l=>!!l.awal&&String(l.id||'').startsWith('awalpj-');
 const bakuPinjaman=l=>jasaBuku(l)?l:Object.assign(l,{bunga:BUNGA,metode:'flat'});
 const lblBunga=l=>jasaBuku(l)?'jasa tetap '+rp(Math.round(l.pokok*l.bunga/100))+'/bln (saldo awal)':'bunga '+nf1.format(l.bunga)+'%/bln tetap';
-const stLbl=a=>a.aktif===false?'Tidak Aktif':'Aktif';
+const stLbl=a=>a.aktif===false?(a.alasanKeluar==='meninggal'?'Meninggal dunia':a.alasanKeluar==='keluar'?'Keluar':'Tidak Aktif'):'Aktif';
 const ls={get(k){try{return localStorage.getItem(k);}catch(e){return null;}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v);}catch(e){}}};
 const TIPE={pokok:'Simpanan Pokok',wajib:'Simpanan Wajib',sukarela:'Simpanan Sukarela',lebaran:'Simpanan Lebaran'};
 const KAT_P=['Jasa/Bunga Bank','Administrasi Pinjaman','Denda Keterlambatan','Pendapatan Lainnya'];
@@ -466,7 +466,8 @@ const ICONS={
  alert:'<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4m0 3v.01"/>',
  coin:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M9.5 10c0-1 1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.5-2.5 1.8-2.5.8-2.5 1.8 1 1.6 2.5 1.6 2.5-.6 2.5-1.6"/>',
  loan:'<path d="M4 8h16v10H4z"/><path d="M4 12h16M8 16h3"/><path d="M8 8V5h8v3"/>',
- receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'
+ receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+ out:'<path d="M9 4H5v16h4"/><path d="M16 8l4 4-4 4M20 12H9"/>'
 };
 const ic=(n,s)=>'<svg class="ic" viewBox="0 0 24 24" width="'+(s||22)+'" height="'+(s||22)+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICONS[n]+'</svg>';
 
@@ -662,7 +663,7 @@ function engine(D){
 /* ================= Status aplikasi ================= */
 const S={kred:{},kredErr:false,showPw:null,db:null,auth:null,authed:false,booting:false,dbState:'wait',isAdmin:false,canAdmin:false,roleKnown:false,mode:null,adminId:null,prevAdmin:false,fails:0,lockUntil:0,restored:false,akun:[],cfg:JSON.parse(JSON.stringify(DEF)),
   anggota:[],simpanan:[],pinjaman:[],angsuran:[],usaha:[],setoran:[],setoranErr:false,loaded:{},ready:false,slow:false,
-  tab:'beranda',sub:'simpanan',lapM:null,lapT:'modal',q:'',detail:null,edit:null,me:null,pre:'',bulk:null,histAll:false,busy:false,lastCSV:null,dl:null};
+  tab:'beranda',sub:'simpanan',lapM:null,lapT:'modal',q:'',qs:'',detail:null,edit:null,me:null,pre:'',bulk:null,histAll:false,busy:false,lastCSV:null,dl:null};
 const COLS=['anggota','simpanan','pinjaman','angsuran','usaha','akun','setoran'];
 const $=s=>document.querySelector(s);
 
@@ -1109,7 +1110,7 @@ function anggotaList(E){
     const tg=L.some(l=>l.anggotaId===a.id&&l.blnTung>0);
     return '<div class="li" style="padding:0 6px 0 0"><button class="li tap" style="border-bottom:0;flex:1;width:auto;min-width:0" data-act="open" data-id="'+esc(a.id)+'"><div class="tx"><b>'+esc(a.nama)+'</b><span class="xs mut">'+esc(a.no||'')+' · '+stLbl(a)+(tg?' · <span style="color:var(--bad)">Menunggak</span>':'')+'</span></div><div class="am">'+rp(tot)+'</div></button>'+
       '<button class="ib" aria-label="Ubah data '+esc(a.nama)+'" title="Ubah data" data-act="editm" data-id="'+esc(a.id)+'">'+ic('edit',20)+'</button>'+
-      '<button class="ib" aria-label="Atur ulang kata sandi '+esc(a.nama)+'" title="Atur ulang kata sandi" data-act="resetpw" data-id="'+esc(a.id)+'">'+ic('key',20)+'</button></div>';
+      '<button class="ib" aria-label="Atur ulang kata sandi '+esc(a.nama)+'" title="Atur ulang kata sandi" data-act="resetpw" data-id="'+esc(a.id)+'">'+ic('key',20)+'</button>'+(a.aktif!==false&&myJab()?'<button class="ib" aria-label="Keluar atau meninggal: '+esc(a.nama)+'" title="Keluar / meninggal" data-act="keluar" data-id="'+esc(a.id)+'">'+ic('out',20)+'</button>':(a.aktif===false&&a.tglKeluar&&myJab()?'<button class="ib" aria-label="Hapus permanen data: '+esc(a.nama)+'" title="Hapus permanen data" data-act="hapusdata" data-id="'+esc(a.id)+'">'+ic('trash',20)+'</button>':''))+'</div>';
   }).join('');
 }
 function viewAnggota(E){
@@ -1117,6 +1118,7 @@ function viewAnggota(E){
   return '<section class="card"><div class="sec-h"><div><h2>Anggota</h2><p class="mut sm">'+n+' aktif dari '+S.anggota.length+' tercatat</p></div><button class="btn primary" data-act="addm">'+ic('plus',20)+'Tambah</button></div>'+
     '<div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px"><button class="btn sm" data-act="imptemplate">'+ic('down',18)+'Unduh template</button><button class="btn sm" data-act="impupload">'+ic('up',18)+'Unggah file</button></div><input type="file" id="impfile" accept=".csv,.txt,text/csv" hidden>'+
     '<div class="f"><label for="q" class="lb">Cari nama atau nomor</label><input id="q" type="search" value="'+esc(S.q)+'" placeholder="Ketik nama…" autocomplete="off"></div></section>'+
+    (myJab()&&exitedList('*').length?'<section class="card"><h3>Anggota keluar / meninggal</h3><p class="sm mut">'+exitedList('*').length+' anggota sudah ditutup keanggotaannya. Datanya masih tersimpan untuk laporan.</p><button class="btn danger" data-act="hapusdata" data-id="*">'+ic('trash',20)+'Hapus semua data anggota keluar / meninggal</button></section>':'')+
     '<section class="card flat" id="alist">'+anggotaList(E)+'</section>';
 }
 function viewFormAnggota(){
@@ -1149,6 +1151,7 @@ function viewDetail(E,id,admin){
   const shu=admin?E.shu(asOf).rows.find(w=>w.a.id===id):null;
   let out=admin?'<button class="btn sm back" data-act="cancel">'+ic('back',18)+'Daftar anggota</button>':'';
   out+='<section class="hero"><span class="mut sm">'+esc(a.no||'')+' · '+stLbl(a)+'</span><h2>'+esc(a.nama)+'</h2><span class="mut sm">Bergabung '+fmtDate(a.tglGabung)+(a.hp?' · '+esc(a.hp):'')+' · Pengguna: '+esc(a.username||String(a.no||'').toLowerCase())+(a.alamat?'<br>'+esc(a.alamat):'')+'</span></section>';
+  if(a.aktif===false&&a.tglKeluar)out+='<section class="card"><h3>'+(a.alasanKeluar==='meninggal'?'Meninggal dunia':'Keluar dari keanggotaan')+'</h3><div class="led"><span>Tanggal</span><b>'+fmtDate(a.tglKeluar)+'</b></div>'+(a.penerimaKeluar?'<div class="led"><span>Diterima oleh</span><b>'+esc(a.penerimaKeluar)+'</b></div>':'')+'<div class="led"><span>Simpanan dibayarkan (bersih)</span><b>'+rp(a.dibayarKeluar||0)+'</b></div>'+((a.potongKeluar||0)>0?'<div class="led"><span>Dipotong untuk pelunasan pinjaman</span><b>'+rp(a.potongKeluar)+'</b></div>':'')+(a.ketKeluar?'<p class="sm mut">'+esc(a.ketKeluar)+'</p>':'')+'</section>';
   if(!admin&&!S.prevAdmin)out+=amanCard();
   out+='<section class="card"><h3>Saldo simpanan</h3><div>'+Object.keys(TIPE).map(k=>'<div class="led"><span>'+TIPE[k]+'</span><b>'+rp(b[k])+'</b></div>').join('')+'<div class="led tot"><span>Total</span><b>'+rp(tot)+'</b></div></div></section>';
   out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Pinjaman</h3></div>'+(L.length?L.sort((x,y)=>y.tgl.localeCompare(x.tgl)).map(l=>'<div class="li"><div class="tx"><b>'+rp(l.pokok)+' · '+l.tenor+' bulan</b><span class="xs mut">Cair '+fmtDate(l.tgl)+' · '+lblBunga(l)+' · terbayar '+rp(l.bayarPokok)+'</span></div><div style="text-align:right;display:grid;gap:4px;justify-items:end"><span class="am">'+(l.sisa>0?'Sisa '+rp(l.sisa):'')+'</span>'+pill(l.status)+'</div></div>').join(''):'<div class="empty">Tidak ada pinjaman.</div>')+'</section>';
@@ -1168,6 +1171,7 @@ function viewDetail(E,id,admin){
       '<button class="btn" data-act="editm" data-id="'+esc(id)+'">'+ic('user',24)+'Ubah data</button>'+
       '<button class="btn" data-act="resetpw" data-id="'+esc(id)+'">'+ic('gear',24)+'Atur ulang kata sandi</button>'+
       '<button class="btn" data-act="preview" data-id="'+esc(id)+'">'+ic('user',24)+'Lihat sebagai anggota</button>'+
+      (a.aktif!==false&&myJab()?'<button class="btn danger" data-act="keluar" data-id="'+esc(id)+'">'+ic('out',24)+'Keluar / meninggal</button>':(a.aktif===false&&a.tglKeluar&&myJab()?'<button class="btn danger" data-act="hapusdata" data-id="'+esc(id)+'">'+ic('trash',24)+'Hapus permanen data anggota</button>':''))+
       '<button class="btn danger" data-act="delm" data-id="'+esc(id)+'">'+ic('trash',24)+'Hapus anggota</button></div></section>';
   }
   return out;
@@ -1177,11 +1181,11 @@ function viewDetail(E,id,admin){
 function memberOpts(sel,withBlank){
   return (withBlank?'<option value="">Pilih anggota…</option>':'')+S.anggota.filter(a=>a.aktif!==false).sort(byNama).map(a=>'<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(a.nama)+' ('+esc(a.no||'')+')</option>').join('');
 }
-function histRows(items,mk){
+function histRows(items,mk,force){
   const rows=items.sort((x,y)=>y.tgl.localeCompare(x.tgl)||y.id.localeCompare(x.id));
-  const shown=S.histAll?rows:rows.slice(0,12);
+  const shown=(S.histAll||force)?rows:rows.slice(0,12);
   if(!rows.length)return '<div class="empty">Belum ada catatan.</div>';
-  return shown.map(mk).join('')+(rows.length>12?'<div style="padding:12px 16px"><button class="btn sm block" data-act="hist">'+(S.histAll?'Tampilkan lebih sedikit':'Tampilkan semua ('+rows.length+')')+'</button></div>':'');
+  return shown.map(mk).join('')+(!force&&rows.length>12?'<div style="padding:12px 16px"><button class="btn sm block" data-act="hist">'+(S.histAll?'Tampilkan lebih sedikit':'Tampilkan semua ('+rows.length+')')+'</button></div>':'');
 }
 const nm=id=>{const a=S.anggota.find(x=>x.id===id);return a?a.nama:'(anggota dihapus)';};
 const delBtn=(col,id)=>'<button class="ib" aria-label="Hapus catatan" data-act="delrec" data-col="'+col+'" data-id="'+esc(id)+'">'+ic('trash',20)+'</button>';
@@ -1201,7 +1205,7 @@ function viewTransaksi(E){
       '<div class="f"><label for="s_k">Keterangan (boleh kosong)</label><input id="s_k" name="ket"></div>'+
       '<button class="btn primary block">Simpan</button></form>';
     out+=bulkCard(E)+uploadCard(E)+uploadPengeluaranCard()+strukCard(E);
-    out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Catatan simpanan terakhir</h3></div>'+histRows(S.simpanan.slice(),t=>'<div class="li"><div class="tx"><b>'+esc(nm(t.anggotaId))+'</b><span class="xs mut">'+fmtDate(t.tgl)+' · '+(t.jenis==='tarik'?'Tarik ':'Setor ')+TIPE[t.tipe]+(t.ket?' · '+esc(t.ket):'')+'</span></div><div class="am '+(t.jenis==='tarik'?'neg':'pos')+'">'+(t.jenis==='tarik'?'−':'+')+rp(t.jumlah)+'</div>'+delBtn('simpanan',t.id)+'</div>')+'</section>';
+    out+='<section class="card flat"><div style="padding:16px 16px 4px"><h3>Catatan simpanan terakhir</h3></div><div style="padding:4px 16px 12px"><div class="f"><label for="qs" class="lb">Cari nama atau nomor anggota</label><input id="qs" type="search" value="'+esc(S.qs)+'" placeholder="Ketik nama…" autocomplete="off"></div></div><div id="slist">'+simList()+'</div></section>';
   }
   if(S.sub==='pinjaman'){
     out+='<form class="card" data-form="pinjaman" data-live="pinjaman" autocomplete="off"><h3>Pencairan pinjaman baru</h3>'+
@@ -1243,6 +1247,97 @@ function viewTransaksi(E){
   return out;
 }
 const pillText=s=>s;
+
+/* ---------- Anggota keluar / meninggal dunia ---------- */
+function keluarCalc(E,id,potongOn,bungaIn){
+  const b=E.balances('9999-12-31').per[id]||{},tarik={};let totS=0;
+  ['pokok','wajib','sukarela','lebaran'].forEach(k=>{const v=Math.max(0,Math.round(b[k]||0));if(v>0){tarik[k]=v;totS+=v;}});
+  const loans=memberLoans(E,id),sisaP=loans.reduce((q,l)=>q+l.sisa,0);
+  let avail=totS;const alloc=[];
+  if(potongOn){
+    loans.forEach(l=>{const pk=Math.min(l.sisa,avail);if(pk>0){alloc.push({l,pokok:pk,bunga:0});avail-=pk;}});
+    const dibayarP=alloc.reduce((q,x)=>q+x.pokok,0);
+    if(bungaIn>0&&alloc.length&&dibayarP>=sisaP){const bg=Math.min(bungaIn,avail);alloc[0].bunga=bg;avail-=bg;}
+  }
+  const potong=totS-avail,pokokBayar=alloc.reduce((q,x)=>q+x.pokok,0);
+  return {tarik,totS,loans,sisaP,alloc,potong,bayar:avail,sisaBelum:sisaP-pokokBayar};
+}
+function keluarSum(c){
+  const led=(l,v,neg)=>'<div class="led"><span>'+l+'</span><b>'+(neg?'−':'')+rp(v)+'</b></div>';
+  let h=Object.keys(TIPE).filter(k=>c.tarik[k]).map(k=>led(TIPE[k],c.tarik[k])).join('')||'<p class="sm mut">Tidak ada saldo simpanan.</p>';
+  h+='<div class="led tot"><span>Total simpanan</span><b>'+rp(c.totS)+'</b></div>';
+  if(c.sisaP>0)h+=led('Sisa pokok pinjaman ('+c.loans.length+' pinjaman)',c.sisaP);
+  if(c.potong>0)h+=led('Dipotong untuk pelunasan pinjaman',c.potong,true);
+  h+='<div class="led tot"><span>Dibayarkan tunai</span><b>'+rp(c.bayar)+'</b></div>';
+  if(c.sisaBelum>0)h+='<div class="alert">'+ic('alert')+'<span>Pinjaman masih tersisa '+rp(c.sisaBelum)+' setelah semua simpanan dipotong. Sisa ini tetap tercatat sebagai piutang dan harus ditagih (misalnya ke ahli waris).</span></div>';
+  return h;
+}
+function exitedList(id){return S.anggota.filter(a=>a.aktif===false&&a.tglKeluar&&(id==='*'||a.id===id));}
+function hapusScope(ids){
+  const has=x=>ids.indexOf(x.anggotaId)>=0;
+  return {simpanan:S.simpanan.filter(has),pinjaman:S.pinjaman.filter(has),angsuran:S.angsuran.filter(has),setoran:S.setoran.filter(has)};
+}
+function hapusDataForm(id){
+  if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
+  const L=exitedList(id);
+  if(!L.length)return toast('Tidak ada anggota keluar atau meninggal yang bisa dihapus.','bad');
+  const ids=L.map(a=>a.id),sc=hapusScope(ids),E0=engine(S);
+  const after=engine(Object.assign({},S,{anggota:S.anggota.filter(a=>ids.indexOf(a.id)<0),simpanan:S.simpanan.filter(x=>ids.indexOf(x.anggotaId)<0),pinjaman:S.pinjaman.filter(x=>ids.indexOf(x.anggotaId)<0),angsuran:S.angsuran.filter(x=>ids.indexOf(x.anggotaId)<0),setoran:S.setoran.filter(x=>ids.indexOf(x.anggotaId)<0)}));
+  const k0=E0.kas('9999-12-31'),k1=after.kas('9999-12-31');
+  const nm1=id==='*'?L.length+' anggota (keluar / meninggal dunia)':esc((L[0].no?L[0].no+' · ':'')+L[0].nama);
+  openModal('<h3>Hapus permanen data anggota</h3><p class="mut sm">'+nm1+'</p>'+
+    '<form data-form="hapusdata" data-id="'+esc(id)+'" autocomplete="off" style="display:grid;gap:12px">'+
+    '<div class="alert bad">'+ic('alert')+'<span><b>Tidak bisa dibatalkan.</b> Yang dihapus: data anggota, akun masuk, '+sc.simpanan.length+' catatan simpanan, '+sc.pinjaman.length+' pinjaman, '+sc.angsuran.length+' angsuran, dan '+sc.setoran.length+' setoran. Semua laporan dihitung ulang tanpa data tersebut.</span></div>'+
+    '<div class="led"><span>Saldo kas sekarang</span><b>'+rp(k0)+'</b></div><div class="led"><span>Saldo kas setelah dihapus</span><b>'+rp(k1)+'</b></div>'+
+    '<p class="xs mut">Perubahan kas terjadi karena bunga/jasa pinjaman dan transaksi anggota ini ikut hilang dari pembukuan. Pencocokan dengan uang fisik atau rekening koran bisa jadi selisih. Cadangan data (berkas JSON) otomatis diunduh sebelum penghapusan.</p>'+
+    '<div class="f"><label for="hd_k">Ketik HAPUS untuk melanjutkan</label><input id="hd_k" name="kon" autocomplete="off" required></div>'+
+    '<div class="row2"><button type="button" class="btn" data-act="mclose">Batal</button><button class="btn danger">Hapus permanen</button></div></form>');
+}
+function keluarForm(id){
+  if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
+  const a=S.anggota.find(x=>x.id===id);if(!a)return;
+  if(a.aktif===false)return toast('Anggota ini sudah tidak aktif.','bad');
+  const E=engine(S),c=keluarCalc(E,id,true,0);
+  openModal('<h3>Keluar / meninggal dunia</h3><p class="mut sm">'+esc((a.no?a.no+' · ':'')+a.nama)+'</p>'+
+    '<form data-form="keluar" data-live="keluar" data-id="'+esc(id)+'" autocomplete="off" style="display:grid;gap:12px">'+
+    '<div class="f"><span class="lb">Alasan</span><div class="seg2"><label class="opt"><input type="radio" name="alasan" value="keluar" checked><span>Keluar</span></label><label class="opt"><input type="radio" name="alasan" value="meninggal"><span>Meninggal dunia</span></label></div></div>'+
+    '<div class="g2"><div class="f"><label for="kl_d">Tanggal</label><input id="kl_d" type="date" name="tgl" value="'+E.today()+'" required></div>'+
+    '<div class="f"><label for="kl_p">Diterima oleh</label><input id="kl_p" name="penerima" placeholder="Nama anggota / ahli waris"></div></div>'+
+    (c.sisaP>0?'<label class="chk"><input type="checkbox" name="potong" checked>Lunasi pinjaman dari simpanan</label><div class="f"><label for="kl_b">Bunga terutang yang ikut dilunasi (Rp, opsional)</label><input id="kl_b" name="bunga" class="money" inputmode="numeric" placeholder="0"></div>':'')+
+    '<div class="f"><label for="kl_k">Keterangan (boleh kosong)</label><input id="kl_k" name="ket"></div>'+
+    '<div id="kl_sum">'+keluarSum(c)+'</div>'+
+    '<p class="xs mut">Seluruh saldo simpanan dicatat sebagai penarikan dan pelunasan pinjaman dicatat sebagai angsuran, sehingga Buku Kas Umum, Neraca, laporan, dan SHU langsung ikut. Anggota ditandai tidak aktif dan tidak bisa masuk lagi. Riwayat transaksi tetap tersimpan.</p>'+
+    '<div class="row2"><button type="button" class="btn" data-act="mclose">Batal</button><button class="btn danger">Proses &amp; tutup keanggotaan</button></div></form>');
+}
+
+
+function simRow(t){
+  return '<div class="li"><div class="tx"><b>'+esc(nm(t.anggotaId))+'</b><span class="xs mut">'+fmtDate(t.tgl)+' · '+(t.jenis==='tarik'?'Tarik ':'Setor ')+(TIPE[t.tipe]||t.tipe)+(t.awal?' · saldo awal':'')+(t.ket?' · '+esc(t.ket):'')+'</span></div><div class="am '+(t.jenis==='tarik'?'neg':'pos')+'">'+(t.jenis==='tarik'?'−':'+')+rp(t.jumlah)+'</div><button class="ib" aria-label="Ubah catatan" title="Ubah catatan" data-act="editsim" data-id="'+esc(t.id)+'">'+ic('edit',20)+'</button>'+delBtn('simpanan',t.id)+'</div>';
+}
+function simList(){
+  const q=String(S.qs||'').trim().toLowerCase();
+  const items=S.simpanan.filter(t=>!q||nm(t.anggotaId).toLowerCase().includes(q)||String(noAgt(t.anggotaId)).toLowerCase().includes(q));
+  if(q&&!items.length)return '<div class="empty">Tidak ada catatan yang cocok dengan “'+esc(String(S.qs).trim())+'”.</div>';
+  return histRows(items,simRow,!!q);
+}
+function simEditForm(id){
+  const t=S.simpanan.find(x=>x.id===id);
+  if(!t)return toast('Catatan tidak ditemukan','bad');
+  if(t.awal)return toast('Ini saldo awal tahun. Ubah lewat menu Modal Awal.','bad');
+  if(t.setoranId)return toast('Catatan ini berasal dari setoran anggota yang sudah diverifikasi. Gunakan tombol hapus (batalkan) lalu catat ulang bila perlu.','bad');
+  if(terkunci(t.tgl))return toastKunci();
+  const mem=S.anggota.slice().sort(byNama).filter(a=>a.aktif!==false||a.id===t.anggotaId);
+  openModal('<h3>Ubah catatan simpanan</h3><p class="mut sm">Perubahan langsung tersimpan dan otomatis dihitung ulang di saldo anggota, buku kas umum, neraca, dan laporan lain.</p>'+
+    '<form data-form="editsim" autocomplete="off" style="display:grid;gap:12px"><input type="hidden" name="id" value="'+esc(t.id)+'">'+
+    '<div class="f"><label for="es_a">Anggota</label><select id="es_a" name="anggotaId" required>'+mem.map(a=>'<option value="'+esc(a.id)+'"'+(a.id===t.anggotaId?' selected':'')+'>'+esc(a.nama)+' ('+esc(a.no||'')+')</option>').join('')+'</select></div>'+
+    '<div class="g2"><div class="f"><label for="es_t">Jenis simpanan</label><select id="es_t" name="tipe">'+Object.keys(TIPE).map(k=>'<option value="'+k+'"'+(k===t.tipe?' selected':'')+'>'+TIPE[k]+'</option>').join('')+'</select></div>'+
+    '<div class="f"><span class="lb">Aksi</span><div class="seg2"><label class="opt"><input type="radio" name="jenis" value="setor"'+(t.jenis!=='tarik'?' checked':'')+'><span>Setor</span></label><label class="opt"><input type="radio" name="jenis" value="tarik"'+(t.jenis==='tarik'?' checked':'')+'><span>Tarik</span></label></div></div></div>'+
+    '<div class="g2"><div class="f"><label for="es_j">Jumlah (Rp)</label><input id="es_j" name="jumlah" class="money" inputmode="numeric" required value="'+nf.format(t.jumlah)+'"></div>'+
+    '<div class="f"><label for="es_d">Tanggal</label><input id="es_d" type="date" name="tgl" value="'+esc(t.tgl)+'" required></div></div>'+
+    '<div class="f"><label for="es_k">Keterangan (boleh kosong)</label><input id="es_k" name="ket" value="'+esc(t.ket||'')+'"></div>'+
+    '<div class="row2"><button type="button" class="btn" data-act="mclose">Batal</button><button class="btn primary">Simpan perubahan</button></div></form>');
+}
+
 
 function bulkCard(E){
   if(!S.bulk)S.bulk={jenis:'wajib',bulan:+E.today().slice(5,7)};
@@ -1972,7 +2067,7 @@ function viewAwal(E){
   out+=awalCard();
   const D=awalData(),bisa=!!myJab();
   const num=v=>'<td class="n">'+rp(v)+'</td>';
-  const body=D.rows.map(r=>'<tr><td>'+esc(r.a.no||'-')+'</td><td class="nm">'+esc(r.a.nama)+(bisa?'<div><button type="button" class="btn sm sa-edit" data-act="saedit" data-id="'+esc(r.a.id)+'" aria-label="Ubah simpanan awal '+esc(r.a.nama)+'">'+ic('edit',16)+'Ubah</button></div>':'')+'</td>'+SA_COL.map(k=>num(r.v[k])).join('')+num(r.total)+'</tr>').join('');
+  const body=D.rows.map(r=>'<tr><td>'+esc(r.a.no||'-')+'</td><td class="nm">'+esc(r.a.nama)+(r.a.aktif===false?' <span class="pill">'+esc(stLbl(r.a))+'</span>':'')+(bisa?'<div><button type="button" class="btn sm sa-edit" data-act="saedit" data-id="'+esc(r.a.id)+'" aria-label="Ubah simpanan awal '+esc(r.a.nama)+'">'+ic('edit',16)+'Ubah</button>'+(r.a.aktif!==false?' <button type="button" class="btn sm sa-edit danger" data-act="keluar" data-id="'+esc(r.a.id)+'" aria-label="Keluar atau meninggal: '+esc(r.a.nama)+'">'+ic('out',16)+'Keluar / meninggal</button>':(r.a.tglKeluar?' <button type="button" class="btn sm sa-edit danger" data-act="hapusdata" data-id="'+esc(r.a.id)+'" aria-label="Hapus permanen data: '+esc(r.a.nama)+'">'+ic('trash',16)+'Hapus data</button>':''))+'</div>':'')+'</td>'+SA_COL.map(k=>num(r.v[k])).join('')+num(r.total)+'</tr>').join('');
   const foot='<tr class="tot"><td colspan="2">Jumlah ('+D.rows.length+' anggota)</td>'+SA_COL.map(k=>num(D.sum[k])).join('')+num(D.sum.total)+'</tr>';
   const tambah=bisa&&S.anggota.length>D.rows.length;
   out+='<section class="card"><h3>Simpanan awal per anggota</h3>'+
@@ -2799,6 +2894,9 @@ const ACT={
   lapt(t){S.lapT=t.dataset.v;renderNow();},
   lapm(t){S.lapM=+t.dataset.v;renderNow();},
   hist(){S.histAll=!S.histAll;renderNow();},
+  keluar(t){keluarForm(t.dataset.id);},
+  hapusdata(t){hapusDataForm(t.dataset.id);},
+  editsim(t){simEditForm(t.dataset.id);},
   open(t){S.detail=t.dataset.id;S.histAll=false;renderNow();window.scrollTo(0,0);},
   cancel(){S.detail=null;S.edit=null;S.histAll=false;renderNow();window.scrollTo(0,0);},
   addm(){S.edit='new';renderNow();window.scrollTo(0,0);},
@@ -2985,6 +3083,85 @@ const ACT={
 function stripId(o){const c=Object.assign({},o);delete c.id;return c;}
 
 const FORM={
+  async hapusdata(f){
+    if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
+    if(String(new FormData(f).get('kon')||'').trim().toUpperCase()!=='HAPUS')return toast('Ketik HAPUS (huruf besar) untuk konfirmasi.','bad');
+    const L=exitedList(f.dataset.id);
+    if(!L.length)return toast('Tidak ada anggota keluar atau meninggal yang bisa dihapus.','bad');
+    const ids=L.map(a=>a.id),sc=hapusScope(ids);
+    if(S.setoran.some(x=>ids.indexOf(x.anggotaId)>=0&&x.status==='menunggu'))return toast('Masih ada setoran yang menunggu verifikasi. Selesaikan dulu.','bad');
+    const kunci=[].concat(sc.simpanan,sc.pinjaman,sc.angsuran).some(x=>!x.batal&&terkunci(x.tgl));
+    if(kunci)return toast('Sebagian catatan berada di bulan yang sudah ditutup buku. Buka tutup buku dulu di menu Laporan/Pengaturan, hapus, lalu tutup kembali.','bad');
+    /* cadangan sebelum hapus */
+    saveFile('Cadangan-anggota-keluar-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({dibuat:new Date().toISOString(),anggota:L,simpanan:sc.simpanan,pinjaman:sc.pinjaman,angsuran:sc.angsuran,setoran:sc.setoran},null,1));
+    const refs=[];
+    ['simpanan','pinjaman','angsuran','setoran'].forEach(c=>sc[c].forEach(x=>refs.push(cl(c).doc(x.id))));
+    L.forEach(a=>{refs.push(cl('anggota').doc(a.id));if(a.uid)refs.push(cl('users').doc(a.uid));if(a.username)refs.push(cl('loginmap').doc(String(a.username).toLowerCase()));});
+    toast('Menghapus data…');
+    try{
+      for(let i=0;i<refs.length;i+=400){const b=S.db.batch();refs.slice(i,i+400).forEach(r=>b.delete(r));await b.commit();}
+    }catch(e){console.error(e);fail(e);toast('Penghapusan terhenti sebagian. Buka ulang halaman, periksa data, lalu ulangi.','bad');return;}
+    for(const a of L){try{await cl('kredensial').doc(a.id).delete();}catch(e){}}
+    closeModal();S.detail=null;
+    toast(L.length+' anggota dan seluruh data pembukuannya sudah dihapus. Cadangan JSON terunduh.');renderNow();
+  },
+  async keluar(f){
+    if(!myJab())return toast('Hanya Ketua atau Bendahara.','bad');
+    const id=f.dataset.id,a=S.anggota.find(x=>x.id===id);
+    if(!a||a.aktif===false)return toast('Anggota tidak ditemukan atau sudah tidak aktif.','bad');
+    const fd=new FormData(f),alasan=fd.get('alasan')==='meninggal'?'meninggal':'keluar',tgl=String(fd.get('tgl')||''),penerima=String(fd.get('penerima')||'').trim(),ket=String(fd.get('ket')||'').trim();
+    const potongOn=!!fd.get('potong'),bungaIn=val(fd.get('bunga'));
+    if(!tgl)return toast('Isi tanggal','bad');
+    if(!tgl.startsWith(S.cfg.tahun+'-'))return toast('Tanggal harus di tahun buku '+S.cfg.tahun,'bad');
+    if(terkunci(tgl))return toastKunci();
+    if(S.setoran.some(x=>x.anggotaId===id&&x.status==='menunggu'))return toast('Masih ada setoran anggota ini yang menunggu verifikasi. Verifikasi atau tolak dulu.','bad');
+    const last=[].concat(S.simpanan.filter(x=>x.anggotaId===id&&!x.awal),S.angsuran.filter(x=>x.anggotaId===id),S.pinjaman.filter(x=>x.anggotaId===id&&!x.awal)).reduce((m,x)=>x.tgl>m?x.tgl:m,'');
+    if(last&&tgl<last)return toast('Tanggal tidak boleh lebih awal dari transaksi terakhir anggota ('+fmtDate(last)+').','bad');
+    const E=engine(S),c=keluarCalc(E,id,potongOn,bungaIn);
+    if(E.kas(tgl)<c.bayar)return toast('Kas koperasi pada tanggal itu hanya '+rp(E.kas(tgl))+', kurang untuk membayar '+rp(c.bayar)+'.','bad');
+    const tg=tgl.replace(/-/g,''),ketRec=(alasan==='meninggal'?'Anggota meninggal dunia':'Anggota keluar')+(ket?' · '+ket:'');
+    const mk=aud=>{
+      const b=S.db.batch(),m=aud?{dicatat:audMeta()}:{};
+      Object.keys(c.tarik).forEach(k=>b.set(cl('simpanan').doc('keluar_'+id+'_'+tg+'_'+k),Object.assign({anggotaId:id,tipe:k,jenis:'tarik',jumlah:c.tarik[k],tgl,ket:'Penarikan semua simpanan · '+ketRec},m)));
+      c.alloc.forEach(x=>b.set(cl('angsuran').doc('keluar_'+id+'_'+tg+'_'+x.l.id),Object.assign({pinjamanId:x.l.id,anggotaId:id,tgl,pokok:x.pokok,bunga:x.bunga,ket:'Pelunasan dari simpanan · '+ketRec},m)));
+      b.set(cl('anggota').doc(id),Object.assign({},stripId(a),{aktif:false,alasanKeluar:alasan,tglKeluar:tgl,penerimaKeluar:penerima,ketKeluar:ket,dibayarKeluar:c.bayar,potongKeluar:c.potong}));
+      if(a.uid)b.delete(cl('users').doc(a.uid));
+      return b;
+    };
+    try{await mk(true).commit();}
+    catch(e){
+      if(e&&(e.code==='permission-denied'||e.code==='invalid_argument')){
+        try{await mk(false).commit();}catch(e2){return fail(e2);}
+      }else return fail(e);
+    }
+    closeModal();S.detail=id;
+    toast(a.nama+(alasan==='meninggal'?' dicatat meninggal dunia':' dicatat keluar')+'. Dibayarkan '+rp(c.bayar)+(c.potong?', dipotong pelunasan pinjaman '+rp(c.potong):'')+'. Pembukuan sudah diperbarui.');
+    renderNow();
+  },
+  async editsim(f){
+    const fd=new FormData(f),id=String(fd.get('id')||''),old=S.simpanan.find(x=>x.id===id);
+    if(!old)return toast('Catatan tidak ditemukan','bad');
+    if(old.awal||old.setoranId)return toast('Catatan ini tidak bisa diubah dari sini.','bad');
+    const aid=fd.get('anggotaId'),tipe=fd.get('tipe'),jenis=fd.get('jenis'),jml=val(fd.get('jumlah')),tgl=String(fd.get('tgl')||''),ket=String(fd.get('ket')||'').trim();
+    if(!aid||!S.anggota.some(a=>a.id===aid))return toast('Pilih anggota','bad');
+    if(!TIPE[tipe])return toast('Jenis simpanan tidak valid','bad');
+    if(jml<=0)return toast('Isi jumlah lebih dari 0','bad');
+    if(jml>1000000000)return toast('Jumlah terlalu besar','bad');
+    if(!tgl)return toast('Isi tanggal','bad');
+    if(!tgl.startsWith(S.cfg.tahun+'-'))return toast('Tanggal harus di tahun buku '+S.cfg.tahun,'bad');
+    if(terkunci(old.tgl)||terkunci(tgl))return toastKunci();
+    const hyp=Object.assign({},S,{simpanan:S.simpanan.map(x=>x.id===id?Object.assign({},x,{anggotaId:aid,tipe,jenis,jumlah:jml,tgl}):x)});
+    const Eh=engine(hyp),per=Eh.balances('9999-12-31').per;
+    for(const p of [[old.anggotaId,old.tipe],[aid,tipe]]){
+      const v=(per[p[0]]||{})[p[1]]||0;
+      if(v<0)return toast('Saldo '+TIPE[p[1]]+' '+nm(p[0])+' akan menjadi minus ('+rp(v)+'). Perubahan ditolak.','bad');
+    }
+    const E0=engine(S),td=E0.today();
+    if(Eh.kas(td)<0&&E0.kas(td)>=0)return toast('Perubahan ini membuat kas koperasi minus. Periksa jumlah dan tanggal.','bad');
+    const data=Object.assign({},stripId(old),{anggotaId:aid,tipe,jenis,jumlah:jml,tgl,ket});
+    delete data.dicatat;
+    if(await put('simpanan',id,data)){closeModal();toast('Catatan diubah dan langsung masuk ke pembukuan: '+(jenis==='tarik'?'Tarik ':'Setor ')+TIPE[tipe]+' '+rp(jml)+' · '+nm(aid));renderNow();}
+  },
   async setoran(f){
     if(S.prevAdmin)return toast('Mode “lihat sebagai anggota” hanya untuk melihat tampilan.','bad');
     const me=meRow();if(!me)return;
@@ -3264,6 +3441,10 @@ const FORM={
 };
 
 const LIVE={
+  keluar(f){
+    const id=f.dataset.id,fd=new FormData(f),c=keluarCalc(engine(S),id,!!fd.get('potong'),val(fd.get('bunga')));
+    const el=f.querySelector('#kl_sum');if(el)el.innerHTML=keluarSum(c);
+  },
   saedit(f){const t=f.querySelector('#se_tot');if(t)t.textContent=rp(SA_COL.reduce((n,k)=>n+val(f.elements[k].value),0));},
   setoran(f){
     const g=n=>val((f.elements[n]||{}).value);
@@ -3482,6 +3663,7 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.classList&&t.classList.contains('money')){const d=t.value.replace(/\D/g,'');t.value=d?nf.format(+d):'';t.dataset.auto='';}
   if(t.id==='q'){S.q=t.value;const el=$('#alist');if(el)el.innerHTML=anggotaList(engine(S));return;}
+  if(t.id==='qs'){S.qs=t.value;const el=$('#slist');if(el)el.innerHTML=simList();return;}
   const f=t.closest&&t.closest('form[data-live]');
   if(f&&LIVE[f.dataset.live])LIVE[f.dataset.live](f,t,false);
 });
